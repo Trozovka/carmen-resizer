@@ -1,4 +1,4 @@
-from app.output_paths import delete_files, find_existing_output_dirs, get_output_dir, list_files_in_dirs
+from app.output_paths import find_existing_output_dirs, get_output_dir
 
 
 def test_get_output_dir_creates_subfolder_next_to_original(tmp_path):
@@ -40,23 +40,6 @@ def test_get_output_dir_per_file_own_folder_for_files_in_different_folders(tmp_p
     assert out_a != out_b
 
 
-def test_writing_to_the_same_output_path_twice_overwrites_not_accumulates(tmp_path):
-    # This is the actual fix: the app now always writes to a fixed path
-    # (original.parent / subfolder / original.stem+ext) rather than
-    # asking output_paths for a unique name, so re-running naturally
-    # overwrites. Verifying the fixed-path convention here directly.
-    original = tmp_path / "photo.jpg"
-    original.write_bytes(b"fake")
-    out_dir = get_output_dir(str(original), "resized photo")
-
-    out_path = out_dir / "photo.jpg"
-    out_path.write_bytes(b"run 1 content - much longer than run 2")
-    out_path.write_bytes(b"run 2")  # simulates a second run writing the same fixed path
-
-    assert out_path.read_bytes() == b"run 2"
-    assert len(list(out_dir.iterdir())) == 1  # no "_1", "_2" siblings left behind
-
-
 def test_find_existing_output_dirs_only_returns_dirs_that_already_exist(tmp_path):
     a = tmp_path / "folderA" / "a.jpg"
     a.parent.mkdir()
@@ -85,17 +68,3 @@ def test_find_existing_output_dirs_deduplicates(tmp_path):
     assert dirs == [tmp_path / "resized photo"]  # same folder for both -- listed once
 
 
-def test_list_files_in_dirs_and_delete_files(tmp_path):
-    out_dir = tmp_path / "resized photo"
-    out_dir.mkdir()
-    (out_dir / "a.jpg").write_bytes(b"1")
-    (out_dir / "b.jpg").write_bytes(b"2")
-    (out_dir / "subdir").mkdir()  # directories are not "files" to clear
-
-    files = list_files_in_dirs([out_dir])
-    assert len(files) == 2
-
-    deleted = delete_files(files)
-    assert deleted == 2
-    assert list_files_in_dirs([out_dir]) == []
-    assert (out_dir / "subdir").is_dir()  # untouched, wasn't a file

@@ -1,0 +1,221 @@
+"""What the two video tabs (Reduce Video, Split Video) share: reading
+the video and its preview picture on a worker thread, the crop of the
+picture area, and the silent Play preview.
+
+Crop: `crop_box_original` is always in pixels of the ORIGINAL video
+(as shown upright). Each new Crop is drawn on the already cropped
+preview and is added to the one before.
+"""
+import os
+import tempfile
+from tkinter import messagebox, ttk
+
+from app import video as video_mod
+from app.ffmpeg_locate import get_ffmpeg_path, get_ffprobe_path
+from app.gui import theme
+from app.gui.crop_canvas import make_preview
+from app.gui.temp_files import register as register_temp_file, unregister as unregister_temp_file
+from app.gui.widgets import BaseTab
+from app.imaging import CropBox as ImgCropBox, crop_image, load_image
+from app.video_player import VideoPlayer
+
+VIDEO_EXTENSIONS = (".mp4", ".mov", ".avi", ".mkv", ".m4v")
+VIDEO_FILETYPES = [("Videos", "*.mp4 *.mov *.avi *.mkv *.m4v"), ("All files", "*.*")]
+PLAY_FRAME_MAX_PX = 960  # playback frames are reduced to this before they go to the screen
+
+
+def discard(path) -> None:
+    """Removes a reserved or half-written output after a failure."""
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def describe_video(name: str, info: video_mod.VideoInfo) -> str:
+    sound = "with sound" if info.has_audio else "no sound"
+    return f"{name}   {info.duration:.1f} s, {info.display_width} x {info.display_height}, {sound}"
+
+
+class VideoTab(BaseTab):
+    FILE_WORD = "video"
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.info: video_mod.VideoInfo | None = None
+        self.original_preview_image = None   # untouched frame
+        self.preview_image = None            # current (possibly cropped) frame
+        self.crop_box_original: video_mod.CropBox | None = None
+        self.player: VideoPlayer | None = None
+        self._load_token = 0
+        self.ffmpeg = get_ffmpeg_path()
+        self.ffprobe = get_ffprobe_path()
+        self.bind("<Destroy>", self._on_destroy, add="+")
+
+    def _make_tools_row(self, choose_text: str, choose_command) -> ttk.Frame:
+        """"Choose another" and Play side by side, shown once a video is open."""
+        row = ttk.Frame(self.middle)
+        self.secondary_choose_btn = ttk.Button(row, text=choose_text, command=choose_command)
+        self.secondary_choose_btn.pack(side="left", padx=theme.px(4))
+        self.play_btn = ttk.Button(row, text="Play", command=self._on_toggle_play)
+        return row
+
+    def _show_play_button(self, show: bool) -> None:
+        if show:
+            self.play_btn.pack(side="left", padx=theme.px(4))
+        else:
+            self.play_btn.pack_forget()
+
+    def _current_video_path(self) -> str | None:
+        raise NotImplementedError
+
+    # --- work for worker threads (no widget is touched in these) ----------
+
+    def _grab_frame(self, path: str, timestamp: float):
+        """One frame of the video as a picture. Runs ffmpeg: worker thread."""
+        fd, tmp_path = tempfile.mkstemp(suffix=".jpg")
+        os.close(fd)
+        register_temp_file(tmp_path)
+        try:
+            video_mod.extract_frame_at(self.ffmpeg, path, tmp_path, timestamp)
+            return load_image(tmp_path)
+        finally:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            unregister_temp_file(tmp_path)
+
+    def _probe_and_preview(self, path: str):
+        """Reads the video's data and one frame near its start.
+        Returns (info, picture or None, small copy or None, error text
+        or None). A video that cannot be read raises
+        UnsupportedVideoError."""
+        info = video_mod.probe(self.ffprobe, path)
+        timestamp = min(1.0, info.duration * 0.1) if info.duration > 0 else 0.0
+        try:
+            img = self._grab_frame(path, timestamp)
+            return info, img, make_preview(img), None
+        except Exception as e:
+            return info, None, None, str(e)
+
+    def _show_loaded_preview(self, img, preview, error) -> None:
+        self.crop_box_original = None
+        self.original_preview_image = img
+        self.preview_image = img
+        if img is not None:
+            self.canvas.set_image(img, preview)
+        else:
+            messagebox.showwarning("No preview", f"A preview picture could not be made:\n{error}")
+
+    def _load_failed(self, token, error) -> None:
+        if token != self._load_token:
+            return
+        self.set_status("")
+        if isinstance(error, video_mod.UnsupportedVideoError):
+            messagebox.showerror("Cannot open video", str(error))
+        else:
+            messagebox.showerror("Cannot open video", f"The video could not be opened:\n{error}")
+
+    # --- crop: picture area -------------------------------------------------
+
+    def _on_crop(self):
+        self._pause_player_if_playing()
+        if self.preview_image is None:
+            return
+        box = self.canvas.get_crop_box_real_pixels()
+        if not box:
+            messagebox.showinfo("No crop marked", "Drag on the picture first to mark the part to keep.")
+            return
+        nl, nt, nr, nb = box
+        if self.crop_box_original is None:
+            self.crop_box_original = video_mod.CropBox(nl, nt, nr, nb)
+        else:
+            # `box` is relative to the already cropped preview: move it
+            # back into the original video's coordinates.
+            prev = self.crop_box_original
+            self.crop_box_original = video_mod.CropBox(prev.left + nl, prev.top + nt, prev.left + nr, prev.top + nb)
+        self.preview_image = self._cropped(self.original_preview_image)
+        self.canvas.set_image(self.preview_image)
+
+    def _cropped(self, frame):
+        """`frame` (a full upright frame) cut to the current crop."""
+        cb = self.crop_box_original
+        if cb is None or frame is None:
+            return frame
+        return crop_image(frame, ImgCropBox(cb.left, cb.top, cb.right, cb.bottom))
+
+    def _apply_marked_crop(self) -> None:
+        """A rectangle that is marked but not yet applied counts too."""
+        if self.preview_image is not None and self.canvas.get_crop_box_real_pixels():
+            self._on_crop()
+
+    def _on_clear_crop(self):
+        self._pause_player_if_playing()
+        self.canvas.clear_crop()
+        if self.original_preview_image is None:
+            return
+        self.crop_box_original = None
+        self.preview_image = self.original_preview_image
+        self.canvas.set_image(self.preview_image)
+
+    # --- playback (picture only, no sound) ----------------------------------
+
+    def _on_toggle_play(self):
+        if self.player is not None and self.player.is_playing:
+            self._pause_player_if_playing()
+            return
+        path = self._current_video_path()
+        if path is None:
+            return
+        if self.player is None:
+            self.player = VideoPlayer(path, rotation=self.info.rotation if self.info else 0)
+            if not self.player.open():
+                messagebox.showerror("Cannot play video", "This video could not be opened for playing.")
+                self.player = None
+                return
+        self.play_btn.config(text="Pause")
+        player = self.player
+        crop = self.crop_box_original
+
+        def on_frame(img):
+            # PLAYER THREAD. Cut and reduce the frame here, then hand it
+            # over; only the newest waiting frame is drawn.
+            if crop is not None:
+                img = crop_image(img, ImgCropBox(crop.left, crop.top, crop.right, crop.bottom))
+            real_size = img.size
+            self.ui.post_latest("frame", self._show_player_frame, player, make_preview(img, PLAY_FRAME_MAX_PX),
+                                real_size)
+
+        player.play(on_frame=on_frame, on_finished=lambda: self.ui.post(self._on_player_finished, player))
+
+    def _show_player_frame(self, player, img, real_size):
+        if player is self.player and player.is_playing:
+            self.canvas.update_frame(img, real_size)
+
+    def _on_player_finished(self, player):
+        if player is self.player:
+            self.play_btn.config(text="Play")
+
+    def _pause_player_if_playing(self):
+        if self.player is not None and self.player.is_playing:
+            self.player.pause()
+            self.ui.drop_latest("frame")
+            self.play_btn.config(text="Play")
+
+    def _release_player(self):
+        if self.player is not None:
+            self.player.release()
+            self.player = None
+        self.ui.drop_latest("frame")
+        try:
+            if self.play_btn.winfo_exists():
+                self.play_btn.config(text="Play")
+        except Exception:
+            pass
+
+    def _on_destroy(self, event):
+        if event.widget is self:
+            if self.player is not None:
+                self.player.release()
+                self.player = None

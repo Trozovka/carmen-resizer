@@ -144,3 +144,67 @@ def test_apply_rotation_90_and_270_are_opposite_directions():
     assert r270.size == (2, 4)
     assert r90.getpixel((1, 0)) == (255, 0, 0)   # marker ends up in a different
     assert r270.getpixel((0, 3)) == (255, 0, 0)  # spot than r90 -- confirms opposite directions
+
+
+# --- pause and release never hold up the caller (the UI thread) --------------
+
+def test_pause_and_release_do_not_wait_for_the_playback_thread(sample_video_long_path):
+    player = VideoPlayer(sample_video_long_path)
+    assert player.open()
+    frames = []
+    player.play(on_frame=frames.append)
+    time.sleep(0.4)
+
+    started = time.monotonic()
+    player.pause()
+    assert time.monotonic() - started < 0.2
+    assert player.is_playing is False
+
+    player.play(on_frame=frames.append)  # play again right away: no second reader on the same file
+    time.sleep(0.3)
+    started = time.monotonic()
+    player.release()
+    assert time.monotonic() - started < 0.2
+    assert player._cap is None
+
+
+def test_player_source_has_no_thread_join():
+    import inspect
+    from app import video_player
+    assert ".join(" not in inspect.getsource(video_player)
+
+
+def test_pause_does_not_call_on_finished(sample_video_long_path):
+    player = VideoPlayer(sample_video_long_path)
+    assert player.open()
+    finished = []
+    player.play(on_frame=lambda img: None, on_finished=lambda: finished.append(1))
+    time.sleep(0.3)
+    player.pause()
+    time.sleep(0.3)
+    assert finished == []  # only a video that ran to its end reports "finished"
+    player.release()
+
+
+def test_play_after_the_end_starts_again_from_the_beginning(ffmpeg_bin, tmp_path):
+    import subprocess
+    short = tmp_path / "very_short.mp4"
+    subprocess.run([
+        ffmpeg_bin, "-y", "-f", "lavfi", "-i", "testsrc=duration=1:size=320x240:rate=10",
+        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(short),
+    ], check=True, capture_output=True)
+    player = VideoPlayer(str(short))
+    assert player.open()
+    finished = []
+    player.play(on_frame=lambda img: None, on_finished=lambda: finished.append(1))
+    for _ in range(40):
+        if finished:
+            break
+        time.sleep(0.1)
+    assert finished
+
+    frames = []
+    player.play(on_frame=frames.append)  # second press of Play
+    time.sleep(0.6)
+    assert len(frames) >= 2, "Play after the end showed nothing"
+    player.release()

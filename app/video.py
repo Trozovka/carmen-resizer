@@ -125,15 +125,15 @@ def probe(ffprobe_path: str, path: str) -> VideoInfo:
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, **_no_window_kwargs())
     except (subprocess.TimeoutExpired, OSError) as e:
-        raise UnsupportedVideoError(f"Could not read '{Path(path).name}' — is it a valid video file?") from e
+        raise UnsupportedVideoError(f"Could not read '{Path(path).name}'. Is it a video file?") from e
 
     if result.returncode != 0 or not result.stdout.strip():
-        raise UnsupportedVideoError(f"Could not read '{Path(path).name}' — is it a valid video file?")
+        raise UnsupportedVideoError(f"Could not read '{Path(path).name}'. Is it a video file?")
 
     try:
         data = json.loads(result.stdout)
     except json.JSONDecodeError as e:
-        raise UnsupportedVideoError(f"Could not read '{Path(path).name}' — is it a valid video file?") from e
+        raise UnsupportedVideoError(f"Could not read '{Path(path).name}'. Is it a video file?") from e
 
     streams = data.get("streams", [])
     video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
@@ -186,7 +186,7 @@ def extract_frame_at(ffmpeg_path: str, input_path: str, out_image_path: str, tim
     ]
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, **_no_window_kwargs())
     if result.returncode != 0 or not Path(out_image_path).is_file():
-        raise UnsupportedVideoError(f"Could not extract a preview frame from '{Path(input_path).name}'.")
+        raise UnsupportedVideoError(f"Could not get a preview picture from '{Path(input_path).name}'.")
 
 
 def extract_preview_frame(ffmpeg_path: str, input_path: str, out_image_path: str, info: VideoInfo) -> None:
@@ -222,9 +222,9 @@ def unrealistic_target_warning(video_kbps: int, resolution_label: str, display_w
     reasonable = _MIN_REASONABLE_KBPS[bucket]
     if video_kbps < reasonable * 0.35:
         return (
-            "This target size is very small for the video's length and resolution — "
-            "the result will likely look blocky. Try a lower output resolution, "
-            "or split the video into parts instead."
+            "This target size is very small for the length of the video. "
+            "The picture will likely look blocky. Use a larger size, trim the "
+            "video, or split it into parts."
         )
     return None
 

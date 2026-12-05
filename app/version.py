@@ -4,4 +4,4 @@ alongside it -- see app/update_check.py for why that separate public repo
 exists and how the two stay in sync."""
 
 APP_NAME = "Simple Photo & Video Resizer"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"

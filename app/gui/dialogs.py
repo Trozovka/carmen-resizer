@@ -1,5 +1,6 @@
-"""Settings (the gear, top right): Licence, Suggest an improvement, About.
-Also the one question shown when a free user reaches a Pro tool."""
+"""Settings (the gear, top right): How to use, Licence, Suggest an
+improvement, About. Also the one question shown when a free user reaches
+a Pro tool."""
 import threading
 import tkinter as tk
 import urllib.parse
@@ -8,14 +9,44 @@ from tkinter import ttk
 
 from app import license as license_mod
 from app.gui import theme
+from app.gui.ui_queue import UiQueue
 from app.version import APP_NAME, APP_VERSION
 
 SUGGEST_EMAIL = "hello@captainmunar.com"
 WEBSITE_URL = "https://captainmunar.com"
-GITHUB_URL = "https://github.com/Trozovka"
 
 FREE_TEXT = "Free for good: make one photo or one video smaller at a time, with crop and trim."
 PRO_TEXT = "Pro adds: many photos or videos in one go, and Split Video (cut one video into parts)."
+
+# (heading, text) pairs of the "How to use" page.
+HOW_TO_USE = [
+    ("What it does",
+     "It makes photos and videos smaller, so they can be sent by email or chat. "
+     "It works on your own computer. Nothing is uploaded."),
+    ("Photo",
+     "1. Open the Photo tab. Choose a photo, or drag it into the box.\n"
+     "2. Type the size you want in MB.\n"
+     "3. Press Reduce."),
+    ("Reduce Video",
+     "1. Open the Reduce Video tab. Choose a video.\n"
+     "2. To cut the length, drag the two handles of the Trim bar.\n"
+     "3. Type the size you want in MB. Press Reduce.\n"
+     "Play shows the picture only, without sound. The new video keeps its sound."),
+    ("Split Video (Pro)",
+     "1. Open the Split Video tab. Choose a video.\n"
+     "2. Choose the number of parts, or the size of each part.\n"
+     "3. Press Split."),
+    ("Crop",
+     "To keep only a part of the picture: drag on the picture to mark that part, "
+     "then press Crop. Clear Crop brings the whole picture back."),
+    ("Where the new files are",
+     "In a folder beside the original: \"resized photo\", \"resized video\" or \"split video\". "
+     "The original file is never changed. Nothing is overwritten: if a name is taken, "
+     "the new file gets (2), (3) and so on."),
+    ("Clear",
+     "Clear removes only the files this program made, in the folder beside the file you have open. "
+     "On Windows they go to the Recycle Bin. Your own files stay."),
+]
 
 
 def suggestion_mail_url(text: str) -> str:
@@ -25,46 +56,55 @@ def suggestion_mail_url(text: str) -> str:
 
 
 class _Dialog(tk.Toplevel):
-    def __init__(self, parent, title: str, width: int = 460):
+    def __init__(self, parent, title: str, width: int = 520):
         super().__init__(parent)
         self.title(title)
         self.configure(bg=theme.SURFACE)
         self.resizable(False, False)
         self.transient(parent.winfo_toplevel())
-        self._width = width
-        self.body = tk.Frame(self, bg=theme.SURFACE, padx=24, pady=20)
+        self._width = theme.px(width)
+        self.body = tk.Frame(self, bg=theme.SURFACE, padx=theme.px(24), pady=theme.px(20))
         self.body.pack(fill="both", expand=True)
         self.bind("<Escape>", lambda _e: self.destroy())
 
     def heading(self, text: str):
-        tk.Label(self.body, text=text, bg=theme.SURFACE, fg=theme.TEXT, font=theme.font(14, bold=True),
-                 anchor="w", justify="left").pack(fill="x", pady=(0, 10))
+        tk.Label(self.body, text=text, bg=theme.SURFACE, fg=theme.TEXT,
+                 font=theme.font(theme.SIZE_HEADING, bold=True),
+                 anchor="w", justify="left").pack(fill="x", pady=(0, theme.px(10)))
 
     def para(self, text: str, small: bool = False, bold: bool = False, color: str | None = None) -> tk.Label:
         lbl = tk.Label(self.body, text=text, bg=theme.SURFACE,
-                       fg=color or (theme.TEXT_FAINT if small else theme.TEXT_DIM),
-                       font=theme.font(9 if small else 10, bold=bold), wraplength=self._width - 48,
-                       anchor="w", justify="left")
-        lbl.pack(fill="x", pady=(0, 10))
+                       fg=color or (theme.MUTED if small else theme.TEXT),
+                       font=theme.font(theme.SIZE_HINT if small else theme.SIZE_BASE, bold=bold),
+                       wraplength=self._width - theme.px(48), anchor="w", justify="left")
+        lbl.pack(fill="x", pady=(0, theme.px(10)))
         return lbl
 
-    def link(self, label: str, url: str):
-        lbl = tk.Label(self.body, text=label, bg=theme.SURFACE, fg=theme.ACCENT, cursor="hand2",
-                       font=theme.font(10), anchor="w")
-        lbl.pack(fill="x")
+    def link(self, prefix: str, shown: str, url: str) -> tk.Label:
+        """A line "prefix shown" where `shown` is underlined and opens url."""
+        row = tk.Frame(self.body, bg=theme.SURFACE)
+        row.pack(fill="x", pady=(0, theme.px(4)))
+        tk.Label(row, text=prefix, bg=theme.SURFACE, fg=theme.TEXT, font=theme.font(theme.SIZE_BASE)).pack(side="left")
+        font = theme.font(theme.SIZE_BASE, underline=True)
+        lbl = tk.Label(row, text=shown, bg=theme.SURFACE, fg=theme.TEAL, cursor="hand2", font=font)
+        lbl.pack(side="left")
         lbl.bind("<Button-1>", lambda _e: webbrowser.open(url))
+        return lbl
 
     def buttons(self) -> tk.Frame:
         row = tk.Frame(self.body, bg=theme.SURFACE)
-        row.pack(fill="x", pady=(12, 0))
+        row.pack(fill="x", pady=(theme.px(12), 0))
         return row
 
     def show(self):
         self.update_idletasks()
         top = self.master.winfo_toplevel()
         x = top.winfo_rootx() + max(0, (top.winfo_width() - self.winfo_width()) // 2)
-        y = top.winfo_rooty() + 60
-        self.geometry(f"+{x}+{y}")
+        y = top.winfo_rooty() + theme.px(40)
+        # Keep the whole dialog on the screen, also on a low laptop screen.
+        room = theme.screen_size(self)[1] - self.winfo_reqheight() - theme.px(90)
+        y = max(0, min(y, room))
+        self.geometry(f"+{max(0, x)}+{y}")
         try:
             self.grab_set()
         except tk.TclError:
@@ -72,10 +112,38 @@ class _Dialog(tk.Toplevel):
         self.focus_set()
 
 
+class HowToDialog(_Dialog):
+    def __init__(self, parent):
+        super().__init__(parent, "How to use", width=660)
+        self.heading("How to use")
+        frame = tk.Frame(self.body, bg=theme.SURFACE)
+        frame.pack(fill="both", expand=True)
+        base = theme.font(theme.SIZE_BASE)
+        lines_room = max(8, (theme.screen_size(self)[1] - theme.px(330)) // theme.px(26))
+        self.text = tk.Text(frame, wrap="word", font=base, bg=theme.SURFACE, fg=theme.TEXT, relief="flat", bd=0,
+                            highlightthickness=0, width=64, height=min(27, lines_room), padx=0, pady=0,
+                            spacing1=theme.px(2), spacing3=theme.px(2), cursor="arrow")
+        bar = ttk.Scrollbar(frame, orient="vertical", command=self.text.yview)
+        self.text.configure(yscrollcommand=bar.set)
+        self.text.tag_configure("h", font=theme.font(theme.SIZE_BASE, bold=True), foreground=theme.TEAL,
+                                spacing1=theme.px(10))
+        self.text.tag_configure("first", spacing1=0)
+        for i, (head, body) in enumerate(HOW_TO_USE):
+            self.text.insert("end", head + "\n", ("h", "first") if i == 0 else ("h",))
+            self.text.insert("end", body + "\n")
+        self.text.configure(state="disabled")
+        self.text.pack(side="left", fill="both", expand=True)
+        bar.pack(side="left", fill="y", padx=(theme.px(8), 0))
+        row = self.buttons()
+        ttk.Button(row, text="Close", style="Accent.TButton", command=self.destroy).pack(side="right")
+        self.show()
+
+
 class LicenceDialog(_Dialog):
     def __init__(self, parent, on_changed=None):
         super().__init__(parent, "Licence")
         self._on_changed = on_changed
+        self.ui = UiQueue(self)
         st = license_mod.status()
         self.heading("Licence")
         self.para(license_mod.plan_line(st) + ".", bold=True, color=theme.TEXT)
@@ -87,8 +155,8 @@ class LicenceDialog(_Dialog):
             self.para(f"{PRO_TEXT} {license_mod.PRO_PRICE_TEXT}. No subscription.")
             self.para("Already bought? Paste the licence key from your Gumroad email.")
             self.key_var = tk.StringVar()
-            entry = ttk.Entry(self.body, textvariable=self.key_var, font=("Consolas", 11))
-            entry.pack(fill="x", pady=(0, 8))
+            entry = ttk.Entry(self.body, textvariable=self.key_var, font=("Consolas", theme.SIZE_BASE))
+            entry.pack(fill="x", pady=(0, theme.px(8)))
             entry.bind("<Return>", lambda _e: self._activate())
             entry.focus_set()
             self.status_lbl = self.para("", color=theme.ERROR)
@@ -97,7 +165,7 @@ class LicenceDialog(_Dialog):
             self.activate_btn = ttk.Button(row, text="Unlock Pro", style="Accent.TButton", command=self._activate)
             self.activate_btn.pack(side="right")
             ttk.Button(row, text="Buy Pro", command=lambda: webbrowser.open(license_mod.BUY_URL)).pack(
-                side="right", padx=8)
+                side="right", padx=theme.px(8))
         row = row or self.buttons()
         ttk.Button(row, text="Close", command=self.destroy).pack(side="right" if st["plan"] == "pro" else "left")
         self.show()
@@ -108,19 +176,20 @@ class LicenceDialog(_Dialog):
             self.status_lbl.config(text="Please enter your licence key.", fg=theme.ERROR)
             return
         self.activate_btn.config(state="disabled")
-        self.status_lbl.config(text="Checking the key...", fg=theme.TEXT_DIM)
+        self.status_lbl.config(text="Checking the key...", fg=theme.TEXT)
         threading.Thread(target=self._worker, args=(key,), daemon=True).start()
 
     def _worker(self, key: str):
+        # Worker thread: the result goes to the window through the queue.
         try:
             license_mod.activate(key)
         except license_mod.LicenseError as e:
-            self.after(0, self._failed, str(e))
+            self.ui.post(self._failed, str(e))
             return
         except Exception:
-            self.after(0, self._failed, "The key could not be checked. Please try again.")
+            self.ui.post(self._failed, "The key could not be checked. Please try again.")
             return
-        self.after(0, self._done)
+        self.ui.post(self._done)
 
     def _failed(self, message: str):
         self.status_lbl.config(text=message, fg=theme.ERROR)
@@ -137,20 +206,22 @@ class LicenceDialog(_Dialog):
 
 class SuggestDialog(_Dialog):
     def __init__(self, parent):
-        super().__init__(parent, "Suggest an improvement", width=500)
+        super().__init__(parent, "Suggest an improvement", width=560)
         self.heading("Suggest an improvement")
         self.para(f"What should {APP_NAME} do better? Something missing, something wrong, "
                   "something hard to find.")
-        self.text = tk.Text(self.body, height=7, width=50, wrap="word", font=theme.font(10), bg=theme.SURFACE,
-                            fg=theme.TEXT, relief="solid", bd=1, highlightthickness=0, padx=6, pady=6)
-        self.text.pack(fill="x", pady=(0, 8))
+        self.text = tk.Text(self.body, height=6, width=48, wrap="word", font=theme.font(theme.SIZE_BASE),
+                            bg=theme.SURFACE, fg=theme.TEXT, insertbackground=theme.TEXT, relief="flat", bd=0,
+                            highlightthickness=1, highlightbackground=theme.LINE, highlightcolor=theme.TEAL,
+                            padx=theme.px(6), pady=theme.px(6))
+        self.text.pack(fill="x", pady=(0, theme.px(8)))
         self.text.focus_set()
         self.status_lbl = self.para("", color=theme.ERROR)
         self.para(f'"Send by email" opens your own mail program with this text. It goes to the author, '
                   f"{SUGGEST_EMAIL}. The app itself sends nothing.", small=True)
         row = self.buttons()
         ttk.Button(row, text="Send by email", style="Accent.TButton", command=self._send).pack(side="right")
-        ttk.Button(row, text="Cancel", command=self.destroy).pack(side="right", padx=8)
+        ttk.Button(row, text="Cancel", command=self.destroy).pack(side="right", padx=theme.px(8))
         self.show()
 
     def _send(self):
@@ -163,7 +234,7 @@ class SuggestDialog(_Dialog):
         except Exception:
             self.status_lbl.config(text=f"No mail program opened. Please write to {SUGGEST_EMAIL}.", fg=theme.ERROR)
             return
-        self.status_lbl.config(text="Your mail program was opened. Press Send there.", fg=theme.SUCCESS)
+        self.status_lbl.config(text="Your mail program was opened. Press Send there.", fg=theme.OK)
 
 
 class AboutDialog(_Dialog):
@@ -174,11 +245,13 @@ class AboutDialog(_Dialog):
         self.para("Make photos and videos smaller, so they can be sent by email or chat. "
                   "It works on your own computer. No account. Nothing is uploaded.")
         self.para("Made by John Winsome Munar, Master Mariner.")
-        self.link("Website: captainmunar.com", WEBSITE_URL)
-        self.link("GitHub: github.com/Trozovka", GITHUB_URL)
-        tk.Frame(self.body, bg=theme.SURFACE, height=12).pack()
+        self.website_link = self.link("Website:  ", WEBSITE_URL, WEBSITE_URL)
+        self.email_link = self.link("Email:  ", SUGGEST_EMAIL, f"mailto:{SUGGEST_EMAIL}")
+        tk.Frame(self.body, bg=theme.SURFACE, height=theme.px(12)).pack()
         self.para("Keep your original file until you have checked the result. "
                   "The program is provided as it is, without warranty.", small=True)
+        self.para("It uses FFmpeg, OpenCV, Pillow and other free software. Their licences are in the file "
+                  "THIRD-PARTY-NOTICES in the folder of the program.", small=True)
         row = self.buttons()
         ttk.Button(row, text="Close", style="Accent.TButton", command=self.destroy).pack(side="right")
         self.show()
@@ -198,7 +271,7 @@ class ProNeededDialog(_Dialog):
         ttk.Button(row, text="Buy Pro", style="Accent.TButton",
                    command=lambda: webbrowser.open(license_mod.BUY_URL)).pack(side="right")
         ttk.Button(row, text="I have a licence key",
-                   command=lambda: self._key(parent, on_changed)).pack(side="right", padx=8)
+                   command=lambda: self._key(parent, on_changed)).pack(side="right", padx=theme.px(8))
         ttk.Button(row, text="Not now", command=self.destroy).pack(side="left")
         self.show()
 

@@ -127,3 +127,37 @@ def test_every_key_goes_through_gumroad():
             license_mod.activate("ANY-KEY-AT-ALL")
     assert post.call_count == 1
     assert license_mod.has_valid_local_activation() is False
+
+
+# --- the online check can never hang the window --------------------------------
+
+def test_request_is_sent_with_connect_and_read_timeouts():
+    with patch.object(license_mod.requests, "post",
+                      return_value=_fake_response({"success": True, "uses": 1})) as post:
+        license_mod.verify_license_online("KEY")
+    assert post.call_args.kwargs["timeout"] == (license_mod.NET_CONNECT_TIMEOUT_S, license_mod.NET_READ_TIMEOUT_S)
+
+
+def test_dead_network_is_cut_off_by_the_hard_timeout(monkeypatch):
+    import threading
+    import time
+
+    release = threading.Event()
+
+    def hangs_forever(*args, **kwargs):
+        release.wait(30)  # a connection that never answers and never fails
+
+    monkeypatch.setattr(license_mod.requests, "post", hangs_forever)
+    monkeypatch.setattr(license_mod, "NET_HARD_TIMEOUT_S", 0.3)
+    started = time.monotonic()
+    with pytest.raises(license_mod.LicenseError) as err:
+        license_mod.activate("KEY")
+    took = time.monotonic() - started
+    release.set()
+    assert took < 3, f"the check held on for {took:.1f} s"
+    assert "internet" in str(err.value)
+    assert not license_mod.has_valid_local_activation()  # nothing was saved
+
+
+def test_hard_timeout_is_a_sane_number():
+    assert 5 <= license_mod.NET_HARD_TIMEOUT_S <= 30

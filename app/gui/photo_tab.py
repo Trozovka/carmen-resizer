@@ -1,75 +1,62 @@
 import os
-import threading
-import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+import tkinter as tk
 from tkinterdnd2 import DND_FILES
 
-from app.gui.crop_canvas import CropCanvas
 from app.gui import theme
+from app.gui.crop_canvas import CropCanvas, make_preview
 from app.gui.dialogs import require_pro
 from app.gui.dnd_utils import parse_dnd_paths
+from app.gui.ui_queue import run_in_background
+from app.gui.widgets import BaseTab, CropRow, result_lines, short_status
 from app.imaging import CropBox, UnsupportedImageError, crop_image, load_image, save_to_target_mb
-from app.output_paths import (
-    PHOTO_OUTPUT_SUBFOLDER,
-    delete_files,
-    find_existing_output_dirs,
-    get_output_dir,
-    list_files_in_dirs,
-)
+from app.output_paths import PHOTO_OUTPUT_SUBFOLDER, get_output_dir, record_output, reserve_output_path
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
 
 
-class PhotoTab(ttk.Frame):
+def _discard(path) -> None:
+    """Removes a reserved or half-written output after a failure."""
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+class PhotoTab(BaseTab):
+    OUTPUT_SUBFOLDER = PHOTO_OUTPUT_SUBFOLDER
+    FILE_WORD = "photo"
+
     def __init__(self, parent):
-        super().__init__(parent, padding=12)
+        super().__init__(parent)
+        p = theme.px
         self.selected_paths: list[str] = []
         self.original_pil_image = None  # single-mode only: untouched load
         self.pil_image = None           # single-mode only: current working (possibly cropped) copy
+        self._load_token = 0
 
-        self.filename_var = tk.StringVar(value="No file chosen")
-        ttk.Label(self, textvariable=self.filename_var, wraplength=560, justify="left").pack(anchor="w", fill="x")
-
-        self.canvas = CropCanvas(self, min_width=480, min_height=320)
-        self.canvas.pack(pady=8, fill="both", expand=True)
+        self.canvas = CropCanvas(self.middle, min_width=p(360), min_height=p(120))
+        self.canvas.pack(fill="both", expand=True)
         self.canvas.drop_target_register(DND_FILES)
         self.canvas.dnd_bind("<<Drop>>", self._on_drop)
         self.canvas.placeholder_hint = (
-            "Make a photo smaller, so it can be sent by email or chat.\n\n"
-            "1. Choose a photo (JPG or PNG).   2. Set the size in MB.   3. Press Reduce.\n"
+            "Make a photo smaller, so it can be sent by email or chat.\n"
+            "1. Choose a photo (JPG or PNG).  2. Set the size in MB.  3. Press Reduce.\n"
             "The new photo is saved in a folder \"resized photo\" beside the original."
         )
         self._show_placeholder()
 
-        self.secondary_choose_btn = ttk.Button(self, text="Choose Different Photo(s)...",
+        self.secondary_choose_btn = ttk.Button(self.middle, text="Choose Different Photo(s)...",
                                                 command=self._open_file_dialog)
-        # not packed yet -- only shown once a selection exists (item 12)
+        # not packed yet: only shown once a selection exists
 
-        self.crop_frame = ttk.Frame(self)
-        ttk.Button(self.crop_frame, text="Crop", command=self._on_crop).pack(side="left", padx=4)
-        ttk.Button(self.crop_frame, text="Clear Crop", command=self._on_clear_crop).pack(side="left", padx=4)
-        # not packed yet -- only shown in single-photo mode
+        self.crop_frame = CropRow(self.middle, self._on_crop, self._on_clear_crop)
+        # not packed yet: only shown in single-photo mode
 
-        options = ttk.LabelFrame(self, text="Output size", padding=10)
-        options.pack(fill="x", pady=12)
-        ttk.Label(options, text="Target size (MB):").grid(row=0, column=0, sticky="w")
-        self.target_mb_var = tk.StringVar(value="1")
-        ttk.Entry(options, textvariable=self.target_mb_var, width=10).grid(row=0, column=1, padx=6)
-
-        btn_row = ttk.Frame(self)
-        btn_row.pack(pady=(4, 8))
-        self.reduce_btn = ttk.Button(btn_row, text="Reduce", style="Accent.TButton", command=self._on_reduce)
-        self.reduce_btn.pack(side="left", padx=4)
-        ttk.Button(btn_row, text="Clear", command=self._on_clear_output).pack(side="left", padx=4)
-
-        self.progress = ttk.Progressbar(self, mode="determinate", length=420)
-        self.progress.pack(pady=4)
-
-        self.status_var = tk.StringVar()
-        ttk.Label(self, textvariable=self.status_var, foreground=theme.SUCCESS, wraplength=560,
-                  justify="left").pack(fill="x")
+        self.add_target_field("1")
+        self.reduce_btn = self.add_action_button("Reduce", self._on_reduce)
 
     # --- selection entry points ---------------------------------------
 
@@ -89,43 +76,69 @@ class PhotoTab(ttk.Frame):
         paths = parse_dnd_paths(event.data)
         image_paths = [p for p in paths if p.lower().endswith(IMAGE_EXTENSIONS)]
         if not image_paths:
-            messagebox.showerror("Unsupported file(s)", "Drop JPG or PNG image files.")
+            messagebox.showerror("File type not supported", "Drop JPG or PNG photos here.")
             return
         self._load_selection(image_paths)
 
     def _load_selection(self, paths: list[str]):
         if len(paths) > 1 and not require_pro(self, "Many photos in one go"):
             paths = paths[:1]  # free version: one photo at a time
+        self._load_token += 1
+        token = self._load_token
         if len(paths) == 1:
-            try:
+            # Opening a large photo takes a moment: done off the UI thread.
+            self.set_status("Opening the photo...")
+
+            def work():
                 img = load_image(paths[0])
-            except UnsupportedImageError as e:
-                messagebox.showerror("Can't open photo", str(e))
-                return
-            self.selected_paths = paths
-            self.original_pil_image = img
-            self.pil_image = img
-            self.canvas.set_image(img)
-            self.filename_var.set(os.path.basename(paths[0]))
-            self.crop_frame.pack(pady=(0, 8))
+                return img, make_preview(img)
+
+            run_in_background(work, self.ui,
+                              on_done=lambda r: self._on_photo_loaded(token, paths, r[0], r[1]),
+                              on_error=lambda e: self._on_photo_load_failed(token, e))
         else:
             self.selected_paths = paths
             self.original_pil_image = None
             self.pil_image = None
             self.canvas.show_file_list(paths)
-            self.filename_var.set(f"{len(paths)} photos selected")
-            self.crop_frame.pack_forget()
+            self.filename_var.set(f"{len(paths)} photos chosen")
+            self._after_selection(single=False)
 
-        self.secondary_choose_btn.pack(pady=(0, 8))
-        self.status_var.set("")
+    def _on_photo_loaded(self, token, paths, img, preview):
+        if token != self._load_token:
+            return  # another choice was made meanwhile
+        self.selected_paths = paths
+        self.original_pil_image = img
+        self.pil_image = img
+        self.canvas.set_image(img, preview)
+        self.filename_var.set(f"{os.path.basename(paths[0])}   {img.width} x {img.height} px")
+        self._after_selection(single=True)
+
+    def _on_photo_load_failed(self, token, error):
+        if token != self._load_token:
+            return
+        self.set_status("")
+        if isinstance(error, UnsupportedImageError):
+            messagebox.showerror("Cannot open photo", str(error))
+        else:
+            messagebox.showerror("Cannot open photo", f"The photo could not be opened:\n{error}")
+
+    def _after_selection(self, single: bool):
+        rows = [(self.secondary_choose_btn, {"pady": (theme.px(8), 0)})]
+        if single:
+            rows.append((self.crop_frame, CropRow.pack_options()))
+        self.arrange_rows(rows)
+        self.set_status("")
         self.progress["value"] = 0
 
     # --- crop (single-photo mode only) ----------------------------------
 
     def _on_crop(self):
+        if self.pil_image is None:
+            return
         box = self.canvas.get_crop_box_real_pixels()
         if not box:
-            messagebox.showinfo("No crop drawn", "Click and drag on the preview first to draw a crop rectangle.")
+            messagebox.showinfo("No crop marked", "Drag on the picture first to mark the part to keep.")
             return
         self.pil_image = crop_image(self.pil_image, CropBox(*box))
         self.canvas.set_image(self.pil_image)
@@ -140,17 +153,19 @@ class PhotoTab(ttk.Frame):
     # --- reduce (single or bulk) -----------------------------------------
 
     def _on_reduce(self):
+        if self._busy:
+            return
         if not self.selected_paths:
             messagebox.showwarning("No photo", "Choose one or more photos first.")
             return
 
-        raw = self.target_mb_var.get().strip()
+        raw = self.target_mb_var.get().strip().replace(",", ".")
         try:
             target_mb = float(raw)
             if target_mb <= 0:
                 raise ValueError
         except ValueError:
-            messagebox.showerror("Invalid target size", "Target size (MB) must be a positive number.")
+            messagebox.showerror("Target size", "Target size (MB) must be a number above 0. Example: 1 or 0.5")
             return
 
         if len(self.selected_paths) == 1:
@@ -159,106 +174,123 @@ class PhotoTab(ttk.Frame):
             self._reduce_bulk(target_mb)
 
     def _reduce_single(self, target_mb: float):
-        original_path = self.selected_paths[0]
-        out_dir = get_output_dir(original_path, PHOTO_OUTPUT_SUBFOLDER)
-        # Fixed name -- this run overwrites this source's own previous
-        # output rather than piling up numbered copies.
-        out_path = out_dir / (Path(original_path).stem + ".jpg")
-
-        try:
-            result = save_to_target_mb(self.pil_image, str(out_path), target_mb=target_mb)
-        except Exception as e:
-            messagebox.showerror("Save failed", f"Could not save the photo:\n{e}")
+        if self.pil_image is None:
             return
+        if self.canvas.get_crop_box_real_pixels():
+            self._on_crop()  # a marked rectangle is used, also without pressing Crop
+        original_path = self.selected_paths[0]
+        img = self.pil_image
+        self.set_busy(True)
+        self.progress.configure(mode="indeterminate")
+        self.progress.start(12)
+        self.set_status("Reducing the photo...")
 
-        self.status_var.set(
-            f"Saved: {result['width']}×{result['height']}px, {result['size_mb']:.2f} MB "
-            f"(JPEG quality {result['quality']}) → {out_dir.name}/{out_path.name}"
+        def work():
+            out_dir = get_output_dir(original_path, PHOTO_OUTPUT_SUBFOLDER)
+            # Never overwrite: a taken name gets " (2)", " (3)" ...
+            out_path = reserve_output_path(out_dir, Path(original_path).stem, ".jpg")
+            try:
+                result = save_to_target_mb(img, str(out_path), target_mb=target_mb)
+            except Exception:
+                _discard(out_path)
+                raise
+            record_output(out_path)
+            return out_dir, out_path, result
+
+        run_in_background(work, self.ui,
+                          on_done=lambda r: self._on_single_done(target_mb, *r),
+                          on_error=self._on_single_failed)
+
+    def _stop_working(self):
+        self.progress.stop()
+        self.progress.configure(mode="determinate", value=0)
+        self.set_busy(False)
+
+    def _on_single_failed(self, error):
+        self._stop_working()
+        self.set_status("Not saved.", "error")
+        messagebox.showerror("Not saved", f"The photo could not be saved:\n{error}")
+
+    def _on_single_done(self, target_mb, out_dir, out_path, result):
+        self._stop_working()
+        self.progress["value"] = 100
+        self.set_status(
+            f"Saved: {out_dir.name}/{out_path.name}\n"
+            f"{result['size_mb']:.2f} MB, {result['width']} x {result['height']} px",
+            "ok",
         )
         if not result["hit_target"]:
             messagebox.showwarning(
                 "Target size not reached",
-                f"Couldn't reach {target_mb:g} MB even at the lowest quality and smallest "
-                f"reasonable dimensions -- closest achievable was {result['size_mb']:.2f} MB.",
+                f"{target_mb:g} MB is too small for this photo. The smallest result is "
+                f"{result['size_mb']:.2f} MB. It was saved.",
             )
 
     def _reduce_bulk(self, target_mb: float):
-        self.reduce_btn.config(state="disabled")
-        self.progress["maximum"] = len(self.selected_paths)
-        self.progress["value"] = 0
-        self.status_var.set("Starting...")
-        threading.Thread(target=self._bulk_worker, args=(list(self.selected_paths), target_mb), daemon=True).start()
+        self.set_busy(True)
+        self.progress.configure(mode="determinate", maximum=len(self.selected_paths), value=0)
+        self.set_status("Starting...")
+        paths = list(self.selected_paths)
+        run_in_background(lambda: self._bulk_worker(paths, target_mb), self.ui,
+                          on_error=lambda e: self._on_bulk_done([("", False, str(e))], [], target_mb))
 
     def _bulk_worker(self, paths: list[str], target_mb: float):
+        """Runs on a worker thread. Every change on screen goes through
+        self.ui (the hand-over queue)."""
         results = []
         missed_target = []
         total = len(paths)
         for i, path in enumerate(paths, start=1):
             name = os.path.basename(path)
-            self.after(0, lambda i=i, name=name: self.status_var.set(f"Resizing photo {i} of {total}: {name}..."))
+            self.ui.post_latest("status", self.set_status, f"Photo {i} of {total}: {name}")
+            out_path = None
             try:
                 img = load_image(path)
                 out_dir = get_output_dir(path, PHOTO_OUTPUT_SUBFOLDER)
-                out_path = out_dir / (Path(path).stem + ".jpg")
+                out_path = reserve_output_path(out_dir, Path(path).stem, ".jpg")
                 result = save_to_target_mb(img, str(out_path), target_mb=target_mb)
+                record_output(out_path)
                 results.append((name, True, f"{result['size_mb']:.2f} MB"))
                 if not result["hit_target"]:
                     missed_target.append((name, result["size_mb"]))
             except Exception as e:
+                if out_path is not None:
+                    _discard(out_path)
                 results.append((name, False, str(e)))
-            self.after(0, lambda i=i: self.progress.configure(value=i))
+            self.ui.post_latest("progress", self.progress.configure, {"value": i})
 
-        self.after(0, self._on_bulk_done, results, missed_target, target_mb)
+        self.ui.post(self._on_bulk_done, results, missed_target, target_mb)
 
     def _on_bulk_done(self, results: list[tuple[str, bool, str]], missed_target: list[tuple[str, float]],
                        target_mb: float):
-        self.reduce_btn.config(state="normal")
-        succeeded = sum(1 for _, ok, _ in results if ok)
-        lines = [f"Done: {succeeded}/{len(results)} succeeded."]
-        for name, ok, detail in results:
-            lines.append(f"  {'OK' if ok else 'FAILED'}: {name} — {detail}")
-        self.status_var.set("\n".join(lines))
+        self.set_busy(False)
+        self.progress.configure(value=self.progress["maximum"])
+        all_ok = all(ok for _, ok, _ in results)
+        self.set_status(short_status(result_lines(results)), "ok" if all_ok else "error")
 
         if missed_target:
-            detail_lines = "\n".join(f"  {name} — {size:.2f} MB" for name, size in missed_target)
+            shown = missed_target[:10]
+            detail_lines = "\n".join(f"  {name}: {size:.2f} MB" for name, size in shown)
+            if len(missed_target) > len(shown):
+                detail_lines += f"\n  ... and {len(missed_target) - len(shown)} more"
             messagebox.showwarning(
                 "Target size not reached for some photos",
-                f"Couldn't reach {target_mb:g} MB for {len(missed_target)} photo(s) even at the lowest "
-                f"quality and smallest reasonable dimensions:\n{detail_lines}",
+                f"{target_mb:g} MB is too small for {len(missed_target)} photo(s). "
+                f"They were saved at the smallest size possible:\n{detail_lines}",
             )
 
-    # --- clear accumulated output ------------------------------------
+    # --- clear ---------------------------------------------------------------
 
-    def _on_clear_output(self):
-        if not self.selected_paths:
-            messagebox.showinfo("Nothing to clear", "Choose a photo first.")
-            return
-
-        dirs = find_existing_output_dirs(self.selected_paths, PHOTO_OUTPUT_SUBFOLDER)
-        files = list_files_in_dirs(dirs)
-        if not files:
-            messagebox.showinfo("Nothing to clear", "No output files found yet.")
-            return
-
-        folder_desc = dirs[0].name if len(dirs) == 1 else f"{len(dirs)} '{PHOTO_OUTPUT_SUBFOLDER}' folders"
-        if not messagebox.askyesno(
-            "Confirm delete", f"Delete {len(files)} files in {folder_desc}? This can't be undone.",
-        ):
-            return
-
-        deleted = delete_files(files)
-        self._reset_to_empty()
-        self.status_var.set(f"Cleared {deleted} file(s) from {folder_desc}.")
+    def _clear_source_paths(self) -> list[str]:
+        return list(self.selected_paths)
 
     def _reset_to_empty(self):
-        """Fully drops the currently loaded selection/crop back to a clean
-        slate -- Clear should leave zero leftover state, not just delete
-        the accumulated output files."""
+        """Drops the loaded selection and crop: Clear leaves a clean tab."""
+        self._load_token += 1
         self.selected_paths = []
         self.original_pil_image = None
         self.pil_image = None
         self.filename_var.set("No file chosen")
         self._show_placeholder()
-        self.crop_frame.pack_forget()
-        self.secondary_choose_btn.pack_forget()
+        self.arrange_rows([])
         self.progress["value"] = 0

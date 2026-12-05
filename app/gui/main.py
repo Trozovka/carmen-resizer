@@ -1,19 +1,112 @@
+import os
 import threading
 import tkinter as tk
+import tkinter.font as tkfont
 import webbrowser
 from tkinter import messagebox, ttk
 
+from PIL import ImageTk
 from tkinterdnd2 import TkinterDnD
 
 from app import license as license_mod
+from app import settings
 from app.gui import theme
-from app.gui.dialogs import AboutDialog, LicenceDialog, SuggestDialog
+from app.gui.dialogs import AboutDialog, HowToDialog, LicenceDialog, SuggestDialog
 from app.gui.photo_tab import PhotoTab
 from app.gui.reduce_tab import ReduceVideoTab
 from app.gui.split_tab import SplitVideoTab
 from app.gui.temp_files import cleanup_all as cleanup_all_temp_files
+from app.gui.ui_queue import UiQueue
 from app.update_check import check_for_update
 from app.version import APP_NAME, APP_VERSION
+
+# Size wanted on a 100 % screen. The real size is cut down to what the
+# screen has, so the bottom buttons are never off a small laptop screen.
+WANTED_W, WANTED_H = 760, 800
+MIN_W, MIN_H = 600, 500
+# Room kept free for the taskbar and the window's own title bar.
+SCREEN_MARGIN_H = 96
+
+
+def fit_window_size(screen_w: int, screen_h: int, scale: float = 1.0) -> tuple[int, int]:
+    """Width and height of the window's inside for this screen."""
+    w = min(round(WANTED_W * scale), screen_w - round(24 * scale))
+    h = min(round(WANTED_H * scale), screen_h - round(SCREEN_MARGIN_H * scale))
+    return max(w, 320), max(h, 320)
+
+
+class SettingsMenu(tk.Toplevel):
+    """The list that opens under the gear. Drawn by the app itself, so
+    it has the app's font size and its Day or Night colours."""
+
+    def __init__(self, parent, items: list[tuple[str, object]], x_right: int, y: int):
+        super().__init__(parent)
+        self.overrideredirect(True)
+        self.configure(bg=theme.LINE)
+        box = tk.Frame(self, bg=theme.SURFACE)
+        box.pack(padx=1, pady=1)
+        self._rows: list[tk.Label] = []
+        self._commands = []
+        self._current = -1
+        for text, command in items:
+            row = tk.Label(box, text=text, anchor="w", bg=theme.SURFACE, fg=theme.TEXT,
+                           font=theme.font(theme.SIZE_BASE), padx=theme.px(16), pady=theme.px(7), cursor="hand2")
+            row.pack(fill="x")
+            i = len(self._rows)
+            row.bind("<Enter>", lambda _e, i=i: self._select(i))
+            row.bind("<Button-1>", lambda _e, i=i: self._choose(i))
+            self._rows.append(row)
+            self._commands.append(command)
+        self.update_idletasks()
+        w, h = self.winfo_reqwidth(), self.winfo_reqheight()
+        x = max(0, min(x_right - w, self.winfo_screenwidth() - w))
+        self.geometry(f"{w}x{h}+{x}+{y}")
+        self.bind("<Escape>", lambda _e: self.destroy())
+        # A click anywhere else in the app closes the list: with the
+        # grab, that click arrives here with a position outside the list.
+        self.bind("<Button-1>", self._on_any_click)
+        # Going to another program closes it too. Bound a moment later,
+        # because Windows reports a focus change while the list opens.
+        self._focus_id = self.after(250, lambda: self.bind("<FocusOut>", lambda _e: self.destroy()))
+        self.bind("<Destroy>", self._on_destroy, add="+")
+        self.bind("<Down>", lambda _e: self._select((self._current + 1) % len(self._rows)))
+        self.bind("<Up>", lambda _e: self._select((max(self._current, 0) - 1) % len(self._rows)))
+        self.bind("<Return>", lambda _e: self._choose(self._current))
+        self.lift()
+        self.focus_force()
+        try:
+            self.grab_set()
+        except tk.TclError:
+            pass
+
+    def _on_destroy(self, event):
+        if event.widget is self and self._focus_id is not None:
+            try:
+                self.after_cancel(self._focus_id)
+            except tk.TclError:
+                pass
+            self._focus_id = None
+
+    def _on_any_click(self, event):
+        if not self.winfo_exists():
+            return  # a row was chosen and the list is already closed
+        if event.widget is self or not str(event.widget).startswith(str(self)):
+            inside = 0 <= event.x_root - self.winfo_rootx() < self.winfo_width() and \
+                0 <= event.y_root - self.winfo_rooty() < self.winfo_height()
+            if not inside:
+                self.destroy()
+
+    def _select(self, i: int):
+        for n, row in enumerate(self._rows):
+            row.configure(bg=theme.HOVER if n == i else theme.SURFACE)
+        self._current = i
+
+    def _choose(self, i: int):
+        if not 0 <= i < len(self._commands):
+            return
+        command = self._commands[i]
+        self.destroy()
+        command()
 
 
 class MainWindow(TkinterDnD.Tk):
@@ -24,40 +117,62 @@ class MainWindow(TkinterDnD.Tk):
     def __init__(self):
         super().__init__()
         self.title(APP_NAME)
-        self.geometry("660x820")
-        self.minsize(600, 720)
+        theme.set_mode(settings.get("look", "day"))
+        forced_scale = os.environ.get("SIMPLE_RESIZER_SCALE", "")
+        if forced_scale:  # author only: try the layout of a 125 % or 150 % screen
+            try:
+                self.tk.call("tk", "scaling", float(forced_scale) * 96 / 72)
+            except (ValueError, tk.TclError):
+                pass
         theme.apply(self)
+        self.ui = UiQueue(self)
+        p = theme.px
+        screen_w, screen_h = theme.screen_size(self)
+        w, h = fit_window_size(screen_w, screen_h, theme.SCALE)
+        x = max(0, (screen_w - w) // 2)
+        y = max(0, min(p(40), (screen_h - h - p(SCREEN_MARGIN_H)) // 2 + p(8)))
+        self.geometry(f"{w}x{h}+{x}+{y}")
+        self.minsize(min(p(MIN_W), w), min(p(MIN_H), h))
         try:
             self.iconbitmap(default=str(theme.icon_path()))  # also used by the dialogs
         except Exception:
             pass  # no icon file, or not Windows: the default icon stays
 
         # Top bar, as in the maritime apps: name left, Settings top right.
-        bar = tk.Frame(self, bg=theme.ACCENT, height=48)
-        bar.pack(fill="x")
-        bar.pack_propagate(False)
-        tk.Label(bar, text=APP_NAME, bg=theme.ACCENT, fg=theme.ON_ACCENT,
-                 font=theme.font(13, bold=True)).pack(side="left", padx=16)
-        self.settings_btn = self._bar_button(bar, "⚙", self._open_settings_menu, size=15)
-        self.settings_btn.pack(side="right", padx=(0, 8))
-        self.plan_btn = self._bar_button(bar, "", self.show_licence, size=9)
-        self.plan_btn.pack(side="right", padx=8)
+        self.bar = tk.Frame(self, height=p(52))
+        self.bar.pack(fill="x")
+        self.bar.pack_propagate(False)
+        self.bar_line = tk.Frame(self, height=1)
+        self.bar_line.pack(fill="x")
+        self.title_lbl = tk.Label(self.bar, text=APP_NAME, font=theme.font(theme.SIZE_TITLE, bold=True))
+        self.title_lbl.pack(side="left", padx=p(16))
+        # takefocus + Enter/Space: Settings and Licence can be reached with the keyboard too.
+        self.settings_btn = tk.Label(self.bar, cursor="hand2", bd=0, takefocus=1, highlightthickness=2)
+        self.settings_btn.pack(side="right", padx=(p(4), p(10)))
+        self.settings_btn.bind("<Button-1>", lambda _e: self._open_settings_menu())
+        for key in ("<Return>", "<space>"):
+            self.settings_btn.bind(key, lambda _e: self._open_settings_menu())
+        self.settings_btn.bind("<Enter>", lambda _e: self._draw_gear(hover=True))
+        self.settings_btn.bind("<Leave>", lambda _e: self._draw_gear(hover=False))
+        self.plan_btn = tk.Label(self.bar, cursor="hand2", bd=0, compound="center", takefocus=1,
+                                 highlightthickness=2, font=theme.font(theme.SIZE_BASE, bold=True))
+        self.plan_btn.pack(side="right", padx=p(4))
+        self.plan_btn.bind("<Button-1>", lambda _e: self.show_licence())
+        for key in ("<Return>", "<space>"):
+            self.plan_btn.bind(key, lambda _e: self.show_licence())
+        self._plan_text = ""
+        self._menu: SettingsMenu | None = None
 
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill="both", expand=True)
-        self.notebook.add(PhotoTab(self.notebook), text="Photo")
-        self.notebook.add(ReduceVideoTab(self.notebook), text="Reduce Video")
+        self.photo_tab = PhotoTab(self.notebook)
+        self.reduce_tab = ReduceVideoTab(self.notebook)
         self.split_tab = SplitVideoTab(self.notebook)
+        self.notebook.add(self.photo_tab, text="Photo")
+        self.notebook.add(self.reduce_tab, text="Reduce Video")
         self.notebook.add(self.split_tab, text="Split Video")
 
-        self.menu = tk.Menu(self, tearoff=0, bg=theme.SURFACE, fg=theme.TEXT, activebackground=theme.HOVER,
-                            activeforeground=theme.TEXT, bd=0)
-        self.menu.add_command(label="Licence", command=self.show_licence)
-        self.menu.add_command(label=f"Check for updates   (this is version {APP_VERSION})",
-                              command=lambda: self._check_for_updates(silent_if_no_update=False))
-        self.menu.add_command(label="Suggest an improvement", command=lambda: SuggestDialog(self))
-        self.menu.add_command(label="About", command=lambda: AboutDialog(self))
-
+        self._paint_bar()
         self.refresh_plan()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -66,14 +181,77 @@ class MainWindow(TkinterDnD.Tk):
         # is actually found.
         self.after(1000, lambda: self._check_for_updates(silent_if_no_update=True))
 
-    def _bar_button(self, bar, text: str, command, size: int) -> tk.Button:
-        return tk.Button(bar, text=text, command=command, bg=theme.ACCENT, fg=theme.ON_ACCENT,
-                         activebackground=theme.ACCENT_DARK, activeforeground=theme.ON_ACCENT,
-                         relief="flat", bd=0, padx=10, pady=2, cursor="hand2", font=theme.font(size))
+    # --- top bar ---------------------------------------------------------------
+
+    def _paint_bar(self):
+        self.bar.configure(bg=theme.BAR_BG)
+        self.bar_line.configure(bg=theme.LINE if theme.MODE == "night" else theme.BAR_BG)
+        self.title_lbl.configure(bg=theme.BAR_BG, fg=theme.BAR_FG)
+        for w in (self.settings_btn, self.plan_btn):  # the focus ring shows only with keyboard focus
+            w.configure(highlightbackground=theme.BAR_BG, highlightcolor=theme.BAR_FG)
+        self._draw_gear(hover=False)
+        self._draw_plan()
+
+    def _draw_gear(self, hover: bool):
+        size = theme.px(40)
+        bg = theme.BAR_HOVER if hover else theme.BAR_BG
+        from PIL import Image
+        tile = Image.new("RGB", (size, size), theme._rgb(theme.BAR_BG))
+        if hover:
+            from PIL import ImageDraw
+            ImageDraw.Draw(tile).rounded_rectangle((0, 0, size - 1, size - 1), radius=theme.px(8),
+                                                   fill=theme._rgb(bg))
+        gear = theme.gear_image(theme.px(26), theme.BAR_FG, bg)
+        off = (size - gear.width) // 2
+        tile.paste(gear, (off, off))
+        self._gear_img = ImageTk.PhotoImage(tile)
+        self.settings_btn.configure(image=self._gear_img, bg=theme.BAR_BG)
+
+    def _draw_plan(self):
+        """The plan ("Pro", "Free version" ...) as an outlined pill."""
+        font = tkfont.Font(font=theme.font(theme.SIZE_BASE, bold=True))
+        w = font.measure(self._plan_text) + theme.px(28)
+        h = font.metrics("linespace") + theme.px(10)
+        color = theme.TEAL if theme.MODE == "night" else theme.BAR_FG
+        self._pill_img = ImageTk.PhotoImage(
+            theme.pill_image(w, h, color, theme.BAR_BG, line_width=max(2, theme.px(2))))
+        self.plan_btn.configure(image=self._pill_img, text=self._plan_text, bg=theme.BAR_BG, fg=color,
+                                font=theme.font(theme.SIZE_BASE, bold=True))
+
+    # --- settings menu ---------------------------------------------------------
+
+    def menu_items(self) -> list[tuple[str, object]]:
+        look = "Night" if theme.MODE == "night" else "Day"
+        return [
+            ("How to use", lambda: HowToDialog(self)),
+            (f"Day / Night   (now: {look})", self.toggle_look),
+            ("Licence", self.show_licence),
+            (f"Check for updates   (this is version {APP_VERSION})",
+             lambda: self._check_for_updates(silent_if_no_update=False)),
+            ("Suggest an improvement", lambda: SuggestDialog(self)),
+            ("About", lambda: AboutDialog(self)),
+        ]
 
     def _open_settings_menu(self):
+        if self._menu is not None and self._menu.winfo_exists():
+            self._menu.destroy()
+            self._menu = None
+            return
         b = self.settings_btn
-        self.menu.tk_popup(b.winfo_rootx() + b.winfo_width() - 10, b.winfo_rooty() + b.winfo_height())
+        self._menu = SettingsMenu(self, self.menu_items(), b.winfo_rootx() + b.winfo_width(),
+                                  b.winfo_rooty() + b.winfo_height() + theme.px(4))
+
+    def toggle_look(self):
+        self.set_look("day" if theme.MODE == "night" else "night")
+
+    def set_look(self, mode: str):
+        """Day or Night, at once and without a restart; the choice is saved."""
+        theme.set_mode(mode)
+        settings.put("look", theme.MODE)
+        theme.apply(self)
+        self._paint_bar()
+        for tab in (self.photo_tab, self.reduce_tab, self.split_tab):
+            tab.retheme()
 
     def show_licence(self):
         LicenceDialog(self, on_changed=self.refresh_plan)
@@ -88,15 +266,19 @@ class MainWindow(TkinterDnD.Tk):
             text = f"Pro trial: {d} day{'' if d == 1 else 's'} left"
         else:
             text = "Free version"
-        self.plan_btn.config(text=text)
-        self.notebook.tab(self.split_tab, text="Split Video" if st["plan"] == "pro" else "Split Video  · PRO")
+        self._plan_text = text
+        self._draw_plan()
+        self.notebook.tab(self.split_tab, text="Split Video" if st["plan"] == "pro" else "Split Video  (Pro)")
+
+    # --- updates -----------------------------------------------------------------
 
     def _check_for_updates(self, silent_if_no_update: bool):
         threading.Thread(target=self._run_update_check, args=(silent_if_no_update,), daemon=True).start()
 
     def _run_update_check(self, silent_if_no_update: bool):
+        # Worker thread: the answer goes to the window through the queue.
         result = check_for_update()
-        self.after(0, lambda: self._handle_update_result(result, silent_if_no_update))
+        self.ui.post(self._handle_update_result, result, silent_if_no_update)
 
     def _handle_update_result(self, result: dict, silent_if_no_update: bool):
         if result["status"] == "update_available":
@@ -116,33 +298,17 @@ class MainWindow(TkinterDnD.Tk):
             )
 
     def _on_close(self):
-        # Any preview-extraction temp file that didn't get cleaned up
-        # immediately after use (e.g. the app was closed mid-operation)
-        # gets swept here so nothing lingers in the OS temp folder after exit.
+        # Any preview temp file that was not removed right after use
+        # (the app was closed in the middle of something) is swept here.
         cleanup_all_temp_files()
         self.destroy()
 
 
-def _dev_show(app) -> None:
-    """For the author's own screen pictures only: with the variable
-    SIMPLE_RESIZER_SHOW set (photo / reduce / split / menu / licence /
-    suggest / about) the app opens straight on that screen."""
-    import os
-    what = os.environ.get("SIMPLE_RESIZER_SHOW", "").strip().lower()
-    actions = {
-        "reduce": lambda: app.notebook.select(1),
-        "split": lambda: app.notebook.select(2),
-        "menu": app._open_settings_menu,
-        "licence": app.show_licence,
-        "suggest": lambda: SuggestDialog(app),
-        "about": lambda: AboutDialog(app),
-    }
-    if what in actions:
-        app.after(1500, actions[what])
-
-
 def launch_main_window():
+    theme.enable_dpi_awareness()  # before the first window
     theme.load_fonts()
     app = MainWindow()
-    _dev_show(app)
+    if os.environ.get("SIMPLE_RESIZER_SHOW") or os.environ.get("SIMPLE_RESIZER_SHOTS"):
+        from app.gui import dev_show
+        dev_show.start(app)
     app.mainloop()

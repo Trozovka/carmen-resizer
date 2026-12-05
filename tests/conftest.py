@@ -128,3 +128,24 @@ def isolated_licence_folder(tmp_path, monkeypatch):
     fake_dir = tmp_path / "isolated_appdata"
     fake_dir.mkdir()
     monkeypatch.setattr(license_mod, "app_data_dir", lambda: fake_dir)
+
+
+@pytest.fixture
+def background_inline(monkeypatch):
+    """Work that the app hands to a worker thread runs at once on the
+    test's own thread, so its result can be checked on the next line."""
+    from app.gui import ui_queue
+    monkeypatch.setattr(ui_queue, "SYNCHRONOUS", True)
+
+
+def pump(root, condition, timeout=20.0):
+    """Runs the Tk event loop until condition() is true. For tests that
+    use real worker threads and the real hand-over queue."""
+    import time
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        root.update()
+        if condition():
+            return True
+        time.sleep(0.01)
+    return False

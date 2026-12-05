@@ -69,6 +69,11 @@ pytest.importorskip("tkinterdnd2")
 from tkinterdnd2 import TkinterDnD  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _inline(background_inline):
+    pass
+
+
 @pytest.fixture(scope="module")
 def tk_root():
     try:
@@ -141,7 +146,8 @@ def test_dialogs_open_and_close(tk_root, monkeypatch):
     from app.gui import dialogs
     monkeypatch.setattr(dialogs._Dialog, "show", lambda self: None)
     for make in (lambda: dialogs.LicenceDialog(tk_root), lambda: dialogs.SuggestDialog(tk_root),
-                 lambda: dialogs.AboutDialog(tk_root), lambda: dialogs.ProNeededDialog(tk_root, "Split Video")):
+                 lambda: dialogs.AboutDialog(tk_root), lambda: dialogs.HowToDialog(tk_root),
+                 lambda: dialogs.ProNeededDialog(tk_root, "Split Video")):
         d = make()
         d.update_idletasks()
         d.destroy()

@@ -26,6 +26,8 @@ from tkinterdnd2 import TkinterDnD  # noqa: E402
 from app.gui.photo_tab import PhotoTab  # noqa: E402
 from app.gui.reduce_tab import ReduceVideoTab  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("background_inline")
+
 
 @pytest.fixture(scope="module")
 def tk_root():
@@ -105,11 +107,9 @@ def test_single_photo_mode_when_one_file_selected(tk_root, sample_image_path):
     tab.destroy()
 
 
-def test_bulk_photo_rerun_overwrites_not_accumulates(tk_root, tmp_path, sample_image_path):
-    # Reproduces the original bug report directly: run the same batch
-    # twice with different target sizes and confirm (a) the output
-    # folder doesn't grow extra files and (b) the reported/actual size
-    # reflects only the second run.
+def test_bulk_photo_rerun_never_overwrites(tk_root, tmp_path, sample_image_path):
+    # A second run on the same photo keeps the first result and writes
+    # "photo (2).jpg" beside it.
     from PIL import Image
 
     img = Image.open(sample_image_path)
@@ -121,15 +121,12 @@ def test_bulk_photo_rerun_overwrites_not_accumulates(tk_root, tmp_path, sample_i
 
     tab._bulk_worker([str(path)], target_mb=1.0)
     out_dir = tmp_path / "resized photo"
-    assert len(list(out_dir.iterdir())) == 1
-    first_run_size = os.path.getsize(out_dir / "photo.jpg")
+    first = (out_dir / "photo.jpg").read_bytes()
 
     tab._bulk_worker([str(path)], target_mb=0.05)  # much smaller target, second run
-    assert len(list(out_dir.iterdir())) == 1  # still exactly one file, not two
-    second_run_size = os.path.getsize(out_dir / "photo.jpg")
-
-    assert second_run_size < first_run_size
-    assert second_run_size / 1024 / 1024 <= 0.05 * 1.1
+    assert sorted(f.name for f in out_dir.iterdir()) == ["photo (2).jpg", "photo.jpg"]
+    assert (out_dir / "photo.jpg").read_bytes() == first  # the first result is untouched
+    assert os.path.getsize(out_dir / "photo (2).jpg") / 1024 / 1024 <= 0.05 * 1.1
 
     tab.destroy()
 

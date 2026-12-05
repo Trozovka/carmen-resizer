@@ -15,8 +15,8 @@ MIN_GAP_FRAC = 0.01  # smallest allowed selection, as a fraction of total durati
 
 class TrimBar(tk.Canvas):
     def __init__(self, parent, width=560, height=48, on_change=None, **kwargs):
-        super().__init__(parent, width=width, height=height, bg=theme.PREVIEW_BG,
-                          highlightthickness=1, highlightbackground=theme.BORDER, **kwargs)
+        super().__init__(parent, width=width, height=height, bg=theme.SURFACE,
+                          highlightthickness=1, highlightbackground=theme.LINE, **kwargs)
         self.total_duration = 0.0
         self.left_frac = 0.0
         self.right_frac = 1.0
@@ -29,6 +29,10 @@ class TrimBar(tk.Canvas):
         self.bind("<ButtonRelease-1>", self._on_release)
         self.bind("<Configure>", lambda _e: self._redraw())
 
+        self._redraw()
+
+    def retheme(self) -> None:
+        self.configure(bg=theme.SURFACE, highlightbackground=theme.LINE)
         self._redraw()
 
     def set_duration(self, duration_s: float) -> None:
@@ -69,22 +73,24 @@ class TrimBar(tk.Canvas):
         h = max(self.winfo_height(), int(self["height"]))
         mid_y = h // 2
 
+        # The bar sits in the upper part; the times are written below it.
+        mid_y = max(12, (h - theme.px(20)) // 2)
         self.create_rectangle(HANDLE_WIDTH, mid_y - 5, w - HANDLE_WIDTH, mid_y + 5,
-                               fill=theme.BORDER, outline="")
+                               fill=theme.LINE, outline="")
 
         lx = self._frac_to_x(self.left_frac)
         rx = self._frac_to_x(self.right_frac)
-        self.create_rectangle(lx, mid_y - 5, rx, mid_y + 5, fill=theme.ACCENT, outline="")
+        self.create_rectangle(lx, mid_y - 5, rx, mid_y + 5, fill=theme.TEAL, outline="")
 
         for x in (lx, rx):
             self.create_rectangle(
-                x - HANDLE_WIDTH / 2, 4, x + HANDLE_WIDTH / 2, h - 4,
-                fill=theme.ACCENT, outline=theme.SURFACE, width=1,
+                x - HANDLE_WIDTH / 2, 3, x + HANDLE_WIDTH / 2, 2 * mid_y - 3,
+                fill=theme.TEAL, outline=theme.SURFACE, width=1,
             )
 
         start_s, end_s = self.get_trim_range()
-        label = f"{_fmt_time(start_s)} – {_fmt_time(end_s)} (of {_fmt_time(self.total_duration)})"
-        self.create_text(w // 2, h - 2, text=label, fill=theme.TEXT_DIM, font=theme.font(8), anchor="s")
+        label = f"{_fmt_time(start_s)} to {_fmt_time(end_s)}  (whole video: {_fmt_time(self.total_duration)})"
+        self.create_text(w // 2, h - 2, text=label, fill=theme.TEXT, font=theme.font(theme.SIZE_SMALL), anchor="s")
 
     # --- interaction -----------------------------------------------------
 

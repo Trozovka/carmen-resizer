@@ -17,6 +17,7 @@ doesn't protect against):
 import hashlib
 import json
 import os
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -31,6 +32,12 @@ GUMROAD_PRODUCT_ID = "zHHJZ56r4N6wLslX3njyKQ=="
 # Highest Gumroad "uses" count still accepted. Every activation counts,
 # including a reinstall on the same PC.
 MAX_ACTIVATIONS = 5
+
+# The online check may never hold the window. Each wait is limited, and
+# the whole call is cut off after NET_HARD_TIMEOUT_S whatever happens.
+NET_CONNECT_TIMEOUT_S = 8
+NET_READ_TIMEOUT_S = 12
+NET_HARD_TIMEOUT_S = 20
 
 APP_DATA_FOLDER_NAME = "SimplePhotoVideoResizer"
 ACTIVATION_FILENAME = "activation.json"
@@ -110,22 +117,45 @@ def has_valid_local_activation() -> bool:
     return record.get("fingerprint") == get_machine_fingerprint()
 
 
+def _post_with_deadline(url: str, data: dict):
+    """requests.post with a hard limit on the whole call. The timeout of
+    requests itself only limits each single wait (connect, one read); a
+    dead or very slow network could still hold the call much longer.
+    The request runs on a helper thread; when the limit passes, this
+    raises TimeoutError and the helper is left to die on its own."""
+    box: dict = {}
+
+    def _call():
+        try:
+            box["resp"] = requests.post(url, data=data, timeout=(NET_CONNECT_TIMEOUT_S, NET_READ_TIMEOUT_S))
+        except BaseException as e:  # handed to the caller below
+            box["error"] = e
+
+    t = threading.Thread(target=_call, daemon=True)
+    t.start()
+    t.join(NET_HARD_TIMEOUT_S)
+    if "error" in box:
+        raise box["error"]
+    if "resp" not in box:
+        raise TimeoutError(f"No answer within {NET_HARD_TIMEOUT_S:g} seconds")
+    return box["resp"]
+
+
 def verify_license_online(license_key: str) -> dict:
     license_key = (license_key or "").strip()
     if not license_key:
         raise LicenseError("Please enter your license key.")
 
     try:
-        resp = requests.post(
+        resp = _post_with_deadline(
             GUMROAD_VERIFY_URL,
-            data={
+            {
                 "product_id": GUMROAD_PRODUCT_ID,
                 "license_key": license_key,
                 "increment_uses_count": "true",
             },
-            timeout=15,
         )
-    except requests.RequestException as e:
+    except (requests.RequestException, TimeoutError) as e:
         raise LicenseError(
             "Could not reach Gumroad to verify your license. Check your internet "
             "connection and try again."

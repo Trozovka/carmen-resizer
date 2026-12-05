@@ -6,7 +6,7 @@
 [Setup]
 AppId={{7B6C2B0E-51D4-4D0B-8E57-3A0C5D2E91A4}}
 AppName=Simple Photo & Video Resizer
-AppVersion=1.1.0
+AppVersion=1.2.0
 AppPublisher=John Winsome Munar
 AppPublisherURL=https://captainmunar.com
 DefaultDirName={autopf}\Simple Photo & Video Resizer
@@ -25,6 +25,11 @@ ArchitecturesInstallIn64BitMode=x64
 
 [Files]
 Source: "dist\SimplePhotoVideoResizer\*"; DestDir: "{app}"; Flags: recursesubdirs
+; Licences of the free software inside the program, in the install folder.
+Source: "THIRD-PARTY-NOTICES.md"; DestDir: "{app}"
+Source: "assets\fonts\OFL.txt"; DestDir: "{app}"; DestName: "IBM-PLEX-SANS-LICENSE.txt"
+; Made by the build workflow from the ffmpeg download. Not there in a hand build.
+Source: "FFMPEG-LICENSE.txt"; DestDir: "{app}"; Flags: skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\Simple Photo & Video Resizer"; Filename: "{app}\SimplePhotoVideoResizer.exe"

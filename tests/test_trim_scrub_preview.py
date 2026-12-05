@@ -15,6 +15,8 @@ from tkinterdnd2 import TkinterDnD  # noqa: E402
 
 from app.gui.reduce_tab import ReduceVideoTab  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("background_inline")
+
 
 @pytest.fixture(scope="module")
 def tk_root():
