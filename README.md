@@ -26,7 +26,7 @@ Open [Releases](https://github.com/Trozovka/simple-photo-video-resizer-releases/
 ## Free and Pro
 Free for good: one photo or one video at a time, with crop and trim. Pro adds many files in one go, and Split Video. Every new install has all of Pro for 30 days.
 
-Pro is one payment, no subscription: [Simple Photo & Video Resizer on Gumroad](https://trozovka.gumroad.com/l/simple-photo-video-resizer). After buying, open Settings > Licence and paste the licence key from the Gumroad email. The key is checked once over the internet; after that Pro works offline.
+Pro is one payment, no subscription. To buy, open Settings > Licence in the app and press the buy button. After buying, paste the licence key there. Questions: hello@captainmunar.com.
 
 ---
 
