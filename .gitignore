@@ -1,0 +1,24 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local dev-only tools (static ffmpeg/gh binaries for testing on Linux/WSL)
+.devtools/
+
+# PyInstaller build output / fetched Windows ffmpeg binaries
+build/
+dist/
+*.spec
+ffmpeg.exe
+ffprobe.exe
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Inno Setup output
+installer_output/

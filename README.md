@@ -31,7 +31,29 @@ Pro is one payment, no subscription. To buy, open Settings > Licence in the app 
 ---
 
 ## For developers
-The source code is private; this repository holds the installers only. Built with Python: Pillow for photos, FFmpeg for video (packed with the program), Tkinter for the window. Packed with PyInstaller and Inno Setup.
+The whole source code is in this repository. Python with Tkinter, Pillow and OpenCV; video work is done by ffmpeg. Packed with PyInstaller and Inno Setup (`installer.iss`, `.github/workflows/build.yml`).
+
+```
+python -m venv venv
+venv\Scripts\pip install -r requirements.txt
+venv\Scripts\python main.py
+venv\Scripts\python -m pytest tests
+```
+
+Parts by others keep their own licences: ffmpeg and ffprobe (the installer carries a GPL build from https://github.com/BtbN/FFmpeg-Builds; ffmpeg's source is at https://ffmpeg.org), OpenCV (Apache-2.0), Pillow (MIT-CMU), tkinterdnd2 (MIT), requests (Apache-2.0), IBM Plex Sans (SIL Open Font License, `assets/fonts/OFL.txt`).
+
+---
+
+## Licence
+GNU General Public License, version 3. See [LICENSE](LICENSE) for the full text.
+
+```
+Copyright (c) 2026 John Winsome Munar
+```
+
+In plain words: you may read, build, change and share this code. If you pass on or publish a changed version, you must publish your source code under the same licence and keep the copyright notice above.
+
+**Name and icon.** The licence covers the code. The name "Simple Photo & Video Resizer" and the app icon are not part of it. A changed version must use its own name and its own icon.
 
 ---
 
