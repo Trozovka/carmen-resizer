@@ -1,60 +1,292 @@
-# Simple Photo & Video Resizer: make photos and videos smaller on Windows
+# Carmen Resizer
 
-Downloads for Simple Photo & Video Resizer (Windows 10/11). It makes a photo or a video small enough to send by email or chat. It works on your own computer: no account, and nothing is uploaded.
+A Windows program that makes photos and videos smaller, down to the file
+size you ask for in MB. It also crops, trims and splits videos. It works
+on your own computer. Nothing is uploaded, there is no account and no
+adware.
 
-Keywords: reduce photo size, resize photo to MB, compress video, reduce video size, video too large for email, crop video, trim video, split video into parts, offline, Windows.
+Carmen Resizer is part of Carmen Office. Until version 1.2.0 it was
+called Simple Photo & Video Resizer.
 
----
+Keywords: photo resizer, video resizer, reduce video size, compress
+video to a size in MB, shrink photos for WhatsApp, crop video, trim video,
+split video into parts, offline, Windows, ffmpeg.
 
-## Download
-Open [Releases](https://github.com/Trozovka/simple-photo-video-resizer-releases/releases/latest) and take the file `SimplePhotoVideoResizerSetup.exe`. If Windows shows "Windows protected your PC", press More info, then Run anyway.
+**Open source under GPLv3 since 6 December 2026, free to use with a paid
+Pro part.** The public source code and the installer are at
+[github.com/Trozovka/simple-photo-video-resizer-releases](https://github.com/Trozovka/simple-photo-video-resizer-releases).
+The licence text is in the file [LICENSE](LICENSE). This repository is
+the private place where the program is built. Pro is bought on
+[captainmunar.com/carmen](https://captainmunar.com/carmen/#buy) (PayPal,
+USD 8, one payment).
 
-## How to use
-1. Run `SimplePhotoVideoResizerSetup.exe` and start Simple Photo & Video Resizer.
-2. Pick a tab: Photo, Reduce Video or Split Video.
-3. Drag a file into the grey box, or press the Choose button in it.
-4. Type the size you want in MB and press Reduce (or Split).
-5. The new file is saved in a folder beside the original: "resized photo", "resized video" or "split video". The original is not changed.
-6. Settings is the gear at the top right: Licence, Check for updates, Suggest an improvement, About.
+Website: [captainmunar.com](https://captainmunar.com). Email:
+hello@captainmunar.com. GitHub: [github.com/Trozovka](https://github.com/Trozovka).
+
+## How to use it
+
+1. Run `CarmenResizerSetup.exe` and start Carmen Resizer.
+2. Pick a tab: Resize Photo, Resize Video or Split Video.
+3. Drag a file into the box, or press the Choose button in it.
+4. Type the size you want in MB and press Resize (or Split). For a
+   video, pick 3, 6, 10 or 25 MB under "Size", or type another number.
+   The new file is no bigger than that number.
+5. The new file is saved in a folder beside the original: "resized
+   photo", "resized video" or "split video". The original is not changed.
+   Nothing is overwritten: if the name is taken, the new file gets (2),
+   (3) and so on.
+6. Settings is the gear at the top right: How to use, Licence, Check for
+   updates, Suggest an improvement, About.
+
+## New in 1.3.0
+
+- New name: Carmen Resizer. New logo in the top bar and in About, new
+  icon.
+- One look only. The Day / Night switch is gone.
+- The program follows the Windows "Text size" setting (Settings >
+  Accessibility). At 134 % the text, the buttons and the window are a
+  third bigger. The window is never bigger than the screen.
+- About says "Open source, GPLv3." and has a link to the source code.
+- An update from the old program keeps everything: the
+  installer replaces the old program in the same folder and removes the
+  old shortcuts. The Pro licence, the trial date and the settings are
+  copied once from the old settings folder to the new one. The old
+  folder is left as it is.
+- A Pro key bought under the old name works as before.
 
 ## What it does
-- Photo: reduce a JPG or PNG to the size in MB that you type. Crop first if you want.
-- Reduce Video: reduce a video to the size in MB that you type. Crop the picture and trim the length if you want.
-- Split Video (Pro): cut one long video into equal parts, or into parts of about the size you choose.
-- Many files in one go (Pro): choose several photos or several videos and reduce them all.
 
-## Free and Pro
-Free for good: one photo or one video at a time, with crop and trim. Pro adds many files in one go, and Split Video. Every new install has all of Pro for 30 days.
+Three tabs in one window: Resize Photo, Resize Video, Split Video.
 
-Pro is one payment, no subscription. To buy, open Settings > Licence in the app and press the buy button. After buying, paste the licence key there. Questions: hello@captainmunar.com.
+- **Resize Photo.** Pick one photo, or many at once, with the Choose button or
+  by dragging files in from Explorer. Each photo is made smaller to the
+  size in MB you typed ("Target size" is the plain size of the file).
+  With one photo you can crop: drag on the picture to mark a part, then
+  press Crop. Clear Crop brings the whole picture back. With many photos
+  there is no crop. A photo that is already under the size is copied as
+  it is, in its own format; the status line says "Already small enough:
+  copied as it is." No result is bigger than its original: if the new
+  JPEG would be bigger, the original's own bytes are kept. A cropped
+  photo is saved again (a PNG stays a PNG when that is small enough) and
+  is held under the size of its original too. The program reads JPG and
+  PNG. It does not read HEIC; the message says to save the photo as JPG
+  first. Rule: `reduce_photo` in `app/imaging.py`, tests in
+  `tests/test_photo_never_bigger.py`.
+- **Resize Video.** The same for videos: one or many, the same Crop and
+  Clear Crop. Trim cuts the length: drag the two handles under the
+  preview. The preview shows the frame at the handle while you drag.
+  Play shows the video in the preview box, picture only, no sound.
+  "Size (MB)" offers 3, 6, 10 and 25 MB; any other number can be
+  typed. The number is the size of the new file, as Windows Explorer
+  shows it. The program works out the bitrate from the
+  size and the
+  length, gives the sound less when the size is small, and steps the
+  picture size (1080, 720, 480, 360, 240) and the pictures a second
+  (30, 15, 12) down until the picture stays readable. Picking a size
+  shows at once what the video will be, for example "3 MB: 854 x 480,
+  15 pictures a second". The file is
+  measured after the work. If it is
+  over the size, it is done once more, lower, so the result is under the
+  size. If the video is too long for the size (under about 100 kbit/s
+  for the picture), a question says so before the work starts, with the
+  size that would work and how many parts Split Video would make. A
+  progress bar shows the real progress of ffmpeg. With many files it
+  also says which file is running. The size of a saved file is given
+  as Windows Explorer shows it (1 MB = 1024 x 1024 bytes).
+- **Split Video (Pro).** Cuts one video into a number of equal parts, or
+  into parts of about a size in MB. Only one of the two can be chosen at
+  a time. Every part is encoded again, so the cuts are exact.
+- **Settings (the gear, top right).** How to use, Licence, Check for
+  updates, Suggest an improvement, About.
 
----
+**Target that cannot be reached.** If the size you ask for is too small
+for the photo or the video, a message says why and gives the closest
+size that was reached. With many files there is one message for all.
 
-## For developers
-The whole source code is in this repository. Python with Tkinter, Pillow and OpenCV; video work is done by ffmpeg. Packed with PyInstaller and Inno Setup (`installer.iss`, `.github/workflows/build.yml`).
+**Where the new files go.** There is no "save as" step. Each file gets a
+folder beside its own original: `resized photo/`, `resized video/` or
+`split video/`. Files from different folders each go beside their own
+original. Nothing is overwritten: a taken name gets " (2)", " (3)" and
+so on. The parts of a second split of the same video are named
+"name (2)_part1" and so on, so the parts of one run stay together.
+
+**Clear.** The Clear button on each tab removes only the files this
+program wrote itself, in the output folder beside the open file. It
+keeps a list for that (`written_files.json` in its settings folder,
+with the size and time of each file). Other files in the folder stay.
+The question says how many files go and how many stay. On Windows the
+files go to the Recycle Bin.
+
+**Many files at once (Pro).** The size you type is used for each file on
+its own. At the end there is one summary with the result for each file.
+
+**Drag and drop.** The preview box of every tab takes files dragged from
+Windows Explorer.
+
+**Works offline.** No internet is needed to work on files. It is needed
+once to check a Pro key, and for the update check. Resize Video encodes
+in two passes of x264 with AAC sound (`plan_fit` and `fit_video` in
+`app/video.py`, tests in `tests/test_target_size.py`). Split Video uses
+one fast pass with a tight bitrate limit.
+
+## Free and Pro (one program)
+
+The program always opens. There is no key screen at the door.
+
+- **Free for good:** one photo or one video at a time: reduce to a size
+  in MB, crop, trim.
+- **Pro:** many photos or many videos in one go, and Split Video.
+- **Trial:** every new install has all of Pro for 30 days, counted from
+  the first start (`trial.json` in the settings folder). After that a
+  free user who picks several files gets the first one opened and a
+  short "part of Pro" note. Split shows the same note.
+- The rule is in `app/license.py` (`status`, `pro_allowed`) and is asked
+  through `require_pro` in `app/gui/dialogs.py`.
+
+How to unlock Pro: Settings > Licence, paste the key from the purchase
+email, press "Unlock Pro".
+
+- Keys from the captainmunar.com shop look like
+  CR-XXXXX-XXXXX-XXXXX-XXXXX. The key is checked once, online, by the
+  licence server at licence.captainmunar.com (`app/licence_server.py`).
+  The server sends back a signed licence for this computer, saved in
+  `activation.json`. Every later start checks that signature offline.
+  Two computers per key.
+- When the signed licence is 30 days old or more, the program renews it
+  quietly in the background at start. No internet: nothing changes. A
+  refunded purchase or a released computer: Pro switches off on this
+  computer.
+- Older keys bought on Gumroad before the shop opened still activate the
+  old way: checked once with Gumroad, up to 5 activations, refunded or
+  disputed purchases refused. Every later start checks the local record
+  only.
+- Keys bought under the old name keep working. The licence code was not
+  changed by the rename.
+- A licence problem never stops the program: it falls back to Free.
+- Limit: there is no "free my old computer" button in the program yet;
+  a buyer who needs one writes to hello@captainmunar.com.
+
+## Settings folder
+
+`%APPDATA%\CarmenResizer` holds `activation.json` (Pro), `trial.json`,
+`written_files.json` and `debug.log`. A `settings.json` of the old
+program is copied too and kept, but version 1.3.0 has no saved choices.
+
+On the first start, the files of the old folder
+`%APPDATA%\SimplePhotoVideoResizer` are copied into the new one
+(`carry_over_old_settings` in `app/license.py`). This is done once; the
+file `carried-over.json` marks it. A file already in the new folder is
+never replaced. The old folder is only read and stays where it is.
+
+`debug.log` lists every ffmpeg command the program ran (Reduce and
+Split) with the real bitrate values, to check what a target size gave.
+
+## How the update check works
+
+`app/version.py` holds `APP_NAME` and `APP_VERSION`. The program looks
+for a newer version:
+
+- once at each start, silently unless there is a newer version;
+- from Settings > Check for updates, which always gives an answer.
+
+`app/update_check.py` reads `versions.json` of the small
+public repo [Trozovka/app-versions](https://github.com/Trozovka/app-versions).
+It reads the entry `"carmen-resizer"`. If that entry is not there yet,
+it reads the old entry `"simple-photo-video-resizer"`.
+
+**On each release:** raise `APP_VERSION` here (also in
+`version_info.txt` and `installer.iss`) and update the entry in
+`app-versions`. This is done by hand.
+
+## Building the installer
+
+A Windows `.exe` cannot be built on Linux or WSL. Build on Windows with
+Python 3.12, with `ffmpeg.exe` and `ffprobe.exe` in the project folder:
 
 ```
-python -m venv venv
-venv\Scripts\pip install -r requirements.txt
-venv\Scripts\python main.py
-venv\Scripts\python -m pytest tests
+pip install -r requirements.txt pyinstaller
+pyinstaller --noconfirm --onedir --noconsole --name "CarmenResizer" ^
+  --icon assets\carmen.ico --version-file version_info.txt ^
+  --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;." ^
+  --add-data "assets\fonts;assets\fonts" --add-data "assets\carmen.ico;assets" ^
+  --add-data "assets\logo\*.png;assets\logo" ^
+  --collect-all tkinterdnd2 main.py
+iscc installer.iss
 ```
 
-Parts by others keep their own licences: ffmpeg and ffprobe (the installer carries a GPL build from https://github.com/BtbN/FFmpeg-Builds; ffmpeg's source is at https://ffmpeg.org), OpenCV (Apache-2.0), Pillow (MIT-CMU), tkinterdnd2 (MIT), requests (Apache-2.0), IBM Plex Sans (SIL Open Font License, `assets/fonts/OFL.txt`).
+The result is `installer_output\CarmenResizerSetup.exe`. The workflow
+`.github/workflows/build.yml` does the same on GitHub when it is started
+by hand. It downloads a fixed ffmpeg build (version and checksum are
+written in the workflow).
 
----
+- `--onedir`, not `--onefile`: a one-file program unpacks itself on
+  every start and opens slowly.
+- `--collect-all tkinterdnd2` is needed, or drag and drop does nothing.
+- The installer keeps the AppId of the old program. Never change it. It
+  makes the installer an update, not a second copy. `[InstallDelete]`
+  removes the old program file and the old shortcuts.
 
-## Licence
-GNU General Public License, version 3. See [LICENSE](LICENSE) for the full text.
+## Local development (Linux/WSL)
 
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+pip install pytest
+
+python3 -m pytest tests/    # the tests
+python3 main.py             # the program (needs a display)
 ```
-Copyright (c) 2026 John Winsome Munar
-```
 
-In plain words: you may read, build, change and share this code. If you pass on or publish a changed version, you must publish your source code under the same licence and keep the copyright notice above.
+Local work uses a Linux `ffmpeg` and `ffprobe` in `.devtools/bin/` (not
+in git), see `app/ffmpeg_locate.py`.
 
-**Name and icon.** The licence covers the code. The name "Simple Photo & Video Resizer" and the app icon are not part of it. A changed version must use its own name and its own icon.
+The tests never touch your real settings: `tests/conftest.py` points
+the settings base (APPDATA, XDG_CONFIG_HOME) at a throw-away folder
+before the program is loaded, and each test gets its own folder.
 
----
+## Threads (for whoever changes the code)
 
-By John Winsome Munar, Master Mariner. [captainmunar.com](https://captainmunar.com) · [GitHub](https://github.com/Trozovka). This program is not maritime; it is one of the small Windows tools I wrote for everyday work.
+Tkinter is touched from the window's own thread only. Slow work (opening
+a photo, ffprobe, ffmpeg frame grabs, saving, encoding, playing) runs on
+worker threads. A worker never calls a widget and never calls `after()`.
+It puts the call into a queue (`app/gui/ui_queue.py`), and the window
+empties that queue on its own timer. Tests: `tests/test_ui_queue.py`.
+
+Play uses OpenCV to show frames (picture only). OpenCV does not turn
+phone videos the right way up by itself, so the frames are turned with
+the rotation value that the still preview already uses.
+
+## Look and logo
+
+All colours, font sizes, the drawn gear and the Pro pill are in
+`app/gui/theme.py`. There is one look. The colours and the 52 px top bar
+are the same as in Carmen PDF.
+
+Sizes are given for a 100 % screen and multiplied by the display scaling
+of Windows and by the Windows "Text size" setting (100 to 225 %, read
+from the registry in `theme.windows_text_scale`). The first window grows
+by the same factor but stays inside the free area of the screen
+(`fit_window_size` in `app/gui/main.py`). At 100 % it fits a 1366 x 768
+laptop. Tests: `tests/test_text_size.py`.
+
+The logo files are in `assets/logo`:
+
+- `carmen-logo-on-teal.svg`, `carmen-logo-on-light.svg`,
+  `carmen-icon.svg`, `carmen-icon-light.svg` and `assets/carmen.ico` are
+  the given Carmen files, unchanged.
+- `carmen-resizer-header-on-teal.svg` and `-on-light.svg` are the given
+  logo with the word "Resizer" added in Nunito Medium, as outlines. The
+  PNG files beside them are the same picture at 1200 px wide and at the
+  heights the program shows (30 px at 100 % screen scaling, up to 90 px
+  at 300 %).
+- `tools/make_header.py` makes them again. It needs the Nunito font file
+  from github.com/google/fonts (folder ofl/nunito). The font file is not
+  kept here and not shipped.
+
+Do not redraw or recolour the C or the word "carmen".
+
+## Third-party software
+
+See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The installer puts
+that file and the licence texts into the install folder.

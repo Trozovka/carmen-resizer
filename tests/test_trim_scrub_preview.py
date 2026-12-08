@@ -76,7 +76,7 @@ def test_dragging_trim_handle_updates_preview_to_a_different_frame(tk_root, visu
 
 
 def test_dragging_left_handle_fires_debounced_scrub_to_start_position(tk_root, visually_varying_video):
-    # event_generate(warp=True) needs a mapped/visible window to actually
+    # event_generate needs a mapped/visible window to actually
     # deliver synthetic mouse events -- tk_root is withdrawn for the
     # other (headless, no-mouse-events) tests in this module, so briefly
     # deiconify just for this one.
@@ -95,9 +95,9 @@ def test_dragging_left_handle_fires_debounced_scrub_to_start_position(tk_root, v
 
         bar = tab.trim_bar
         lx = bar._frac_to_x(0.0)
-        bar.event_generate("<ButtonPress-1>", x=int(lx), y=24, warp=True); tk_root.update()
-        bar.event_generate("<B1-Motion>", x=int(lx) + 100, y=24, warp=True); tk_root.update()
-        bar.event_generate("<ButtonRelease-1>", x=int(lx) + 100, y=24, warp=True); tk_root.update()
+        bar.event_generate("<ButtonPress-1>", x=int(lx), y=24); tk_root.update()
+        bar.event_generate("<B1-Motion>", x=int(lx) + 100, y=24); tk_root.update()
+        bar.event_generate("<ButtonRelease-1>", x=int(lx) + 100, y=24); tk_root.update()
 
         assert tab.canvas.image is not None, "trim drag should have populated the preview with a real frame"
         start_s, _ = bar.get_trim_range()

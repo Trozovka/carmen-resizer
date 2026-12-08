@@ -31,10 +31,6 @@ class TrimBar(tk.Canvas):
 
         self._redraw()
 
-    def retheme(self) -> None:
-        self.configure(bg=theme.SURFACE, highlightbackground=theme.LINE)
-        self._redraw()
-
     def set_duration(self, duration_s: float) -> None:
         self.total_duration = max(0.01, duration_s)
         self.left_frac = 0.0

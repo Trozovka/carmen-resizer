@@ -118,17 +118,6 @@ class CropCanvas(tk.Canvas):
         if self._mode == "image":
             self._render_image(smooth=True)
 
-    def retheme(self) -> None:
-        """Takes over the current Day or Night colours."""
-        self.configure(bg=theme.SURFACE, highlightbackground=theme.LINE)
-        self._last_size = None
-        if self._mode == "image":
-            self._render_image(smooth=True)
-        elif self._mode == "file_list":
-            self._render_file_list()
-        else:
-            self._render_placeholder()
-
     # --- state: empty / placeholder ----------------------------------------
 
     def _reset_image_state(self):

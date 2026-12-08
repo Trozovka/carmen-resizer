@@ -52,14 +52,14 @@ def test_key_from_another_computer_is_not_pro():
 
 
 def test_buy_link_and_price():
-    assert license_mod.BUY_URL == "https://trozovka.gumroad.com/l/simple-photo-video-resizer"
-    assert license_mod.PRO_PRICE_TEXT == "USD 10, one payment"
+    assert license_mod.BUY_URL == "https://captainmunar.com/carmen/#buy"
+    assert license_mod.PRO_PRICE_TEXT == "USD 8, one payment"
 
 
 def test_suggestion_mail_goes_to_the_public_address():
     from app.gui.dialogs import suggestion_mail_url
     url = suggestion_mail_url("  Please add WebP & HEIC  ")
-    assert url.startswith("mailto:hello@captainmunar.com?subject=Simple%20Photo%20%26%20Video%20Resizer%20suggestion")
+    assert url.startswith("mailto:hello@captainmunar.com?subject=Carmen%20Resizer%20suggestion")
     assert url.endswith("body=Please%20add%20WebP%20%26%20HEIC")
 
 
@@ -170,7 +170,7 @@ def test_suggest_needs_a_few_words(tk_root, monkeypatch):
     d = dialogs.SuggestDialog(tk_root)
     d._send()
     assert opened == [] and "few words" in d.status_lbl.cget("text")
-    d.text.insert("1.0", "Add a dark look please")
+    d.text.insert("1.0", "Add a bigger preview please")
     d._send()
     assert len(opened) == 1 and opened[0].startswith("mailto:hello@captainmunar.com")
     d.destroy()

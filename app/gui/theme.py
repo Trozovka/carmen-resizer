@@ -1,10 +1,5 @@
 """The look of the app. Every colour, font size and drawn picture (gear,
-Pro pill) is named here and nowhere else.
-
-Two looks, Day and Night, as two dictionaries with the same keys. The
-rest of the app reads the current values as theme.BG, theme.TEXT and so
-on; set_mode() swaps them and apply() restyles the ttk widgets, so the
-look changes without a restart.
+Pro pill, logo) is named here and nowhere else. There is one look.
 """
 import math
 import os
@@ -12,51 +7,26 @@ import sys
 from pathlib import Path
 from tkinter import ttk
 
-DAY = {
-    "bg": "#F7F5F0",
-    "surface": "#FFFFFF",
-    "text": "#1F2A30",
-    "muted": "#5A6B73",
-    "line": "#D9DEE1",
-    "teal": "#00695C",
-    "orange": "#E8590C",
-    # derived from the seven above
-    "hover": "#ECE9E1",
-    "teal_pressed": "#00574C",
-    "on_teal": "#FFFFFF",      # text on a teal button
-    "bar_bg": "#00695C",       # top bar
-    "bar_fg": "#FFFFFF",
-    "bar_hover": "#00574C",
-    "disabled_bg": "#E6E3DC",
-    "disabled_fg": "#6B7780",
-    "ok": "#1E7B4F",
-    "error": "#B3261E",
-    "crop_line": "#E8590C",
-}
-
-NIGHT = {
-    "bg": "#1E272C",
-    "surface": "#263238",
-    "text": "#ECEFF1",
-    "muted": "#9FB3BD",
-    "line": "#37474F",
-    "teal": "#4DB6AC",
-    "orange": "#FF7043",
-    "hover": "#2F3D44",
-    "teal_pressed": "#80CBC4",
-    "on_teal": "#12201E",      # white on this light teal is not readable (2.4:1)
-    "bar_bg": "#263238",
-    "bar_fg": "#ECEFF1",
-    "bar_hover": "#37474F",
-    "disabled_bg": "#2A353B",
-    "disabled_fg": "#8496A0",
-    "ok": "#81C784",
-    "error": "#FF8A80",
-    "crop_line": "#FF7043",
-}
-
-MODES = {"day": DAY, "night": NIGHT}
-MODE = "day"
+# The same colours as Carmen PDF, so the two programs look like one family.
+BG = "#F7F5F0"
+SURFACE = "#FFFFFF"
+TEXT = "#1F2A30"
+MUTED = "#5A6B73"
+LINE = "#D9DEE1"
+TEAL = "#00695C"
+ORANGE = "#E8590C"
+# derived from the seven above
+HOVER = "#ECE9E1"
+TEAL_PRESSED = "#00574C"
+ON_TEAL = "#FFFFFF"       # text on a teal button
+BAR_BG = "#00695C"        # top bar
+BAR_FG = "#FFFFFF"
+BAR_HOVER = "#00574C"
+DISABLED_BG = "#E6E3DC"
+DISABLED_FG = "#6B7780"
+OK = "#1E7B4F"
+ERROR = "#B3261E"
+CROP_LINE = "#E8590C"
 
 # Font sizes in points. Nothing in the app is smaller than SIZE_SMALL.
 SIZE_BASE = 12
@@ -66,10 +36,9 @@ SIZE_TAB = 12
 SIZE_TITLE = 14
 SIZE_HEADING = 15
 
-# Filled in by set_mode(); listed here so every name is visible.
-BG = SURFACE = TEXT = MUTED = LINE = TEAL = ORANGE = ""
-HOVER = TEAL_PRESSED = ON_TEAL = BAR_BG = BAR_FG = BAR_HOVER = ""
-DISABLED_BG = DISABLED_FG = OK = ERROR = CROP_LINE = ""
+# The top bar and the logo in it, in pixels of a 100 % screen (as in Carmen PDF).
+BAR_HEIGHT = 52
+LOGO_HEIGHT = 30
 
 SCALE = 1.0  # screen scaling: 1.0 at 100 %, 1.25 at 125 % ...
 
@@ -77,18 +46,6 @@ _FALLBACK = "Segoe UI"
 FONT = _FALLBACK
 FONT_BOLD = _FALLBACK
 _FONT_FILES = ("IBMPlexSans-Regular.ttf", "IBMPlexSans-Medium.ttf", "IBMPlexSans-SemiBold.ttf")
-
-
-def set_mode(mode: str) -> str:
-    """Makes "day" or "night" the current look. Anything else is Day."""
-    global MODE
-    MODE = mode if mode in MODES else "day"
-    for key, value in MODES[MODE].items():
-        globals()[key.upper()] = value
-    return MODE
-
-
-set_mode("day")
 
 
 def contrast(c1: str, c2: str) -> float:
@@ -152,7 +109,33 @@ def load_fonts() -> bool:
 
 
 def icon_path() -> Path:
-    return _base_dir() / "assets" / "app.ico"
+    return _base_dir() / "assets" / "carmen.ico"
+
+
+def logo_image(ground: str, height: int, background: str):
+    """The "carmen Resizer" header as a picture of this height on this
+    background colour. ground is "teal" (white logo, for the top bar) or
+    "light" (teal logo, for white pages). The pictures were drawn from
+    the logo's outlines at each usual height; any other height is scaled
+    down from the next larger one. None when the files are missing."""
+    from PIL import Image
+    folder = _base_dir() / "assets" / "logo"
+    stem = f"carmen-resizer-header-on-{ground}"
+    try:
+        exact = folder / f"{stem}-h{height}.png"
+        if exact.is_file():
+            img = Image.open(exact).convert("RGBA")
+        else:
+            sizes = sorted(int(f.stem.rsplit("-h", 1)[1]) for f in folder.glob(f"{stem}-h*.png"))
+            larger = [s for s in sizes if s > height]
+            src = folder / (f"{stem}-h{larger[0]}.png" if larger else f"{stem}-1200w.png")
+            img = Image.open(src).convert("RGBA")
+            img = img.resize((max(1, round(img.width * height / img.height)), height), Image.LANCZOS)
+        flat = Image.new("RGBA", img.size, _rgb(background) + (255,))
+        flat.alpha_composite(img)
+        return flat.convert("RGB")
+    except Exception:
+        return None
 
 
 def font(size: int = SIZE_BASE, bold: bool = False, underline: bool = False) -> tuple:
@@ -168,9 +151,69 @@ def px(n: float) -> int:
     return int(round(n * SCALE))
 
 
+TEXT_SCALE_MIN, TEXT_SCALE_MAX = 100, 225  # the range of the Windows slider
+
+
+def text_factor(percent) -> float:
+    """The Windows "Text size" setting in percent as a factor: 134 gives
+    1.34. Anything outside 100 to 225, or not a number, is brought back
+    into that range (100 when unreadable)."""
+    try:
+        percent = int(percent)
+    except (TypeError, ValueError):
+        return 1.0
+    return min(max(percent, TEXT_SCALE_MIN), TEXT_SCALE_MAX) / 100
+
+
+def windows_text_scale() -> int:
+    """The "Text size" setting of Windows (Settings > Accessibility) in
+    percent. 100 anywhere else or when it cannot be read.
+    CARMEN_RESIZER_TEXT=150 lets the author try another value."""
+    forced = os.environ.get("CARMEN_RESIZER_TEXT", "").strip()
+    if forced:
+        return int(text_factor(forced) * 100 + 0.5)
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Accessibility") as key:
+            value, _ = winreg.QueryValueEx(key, "TextScaleFactor")
+        return int(text_factor(value) * 100 + 0.5)
+    except (ImportError, OSError, ValueError, TypeError):
+        return 100
+
+
+def follow_text_size(root, percent: int | None = None) -> float:
+    """Makes the whole layout (text, spacing, pictures, first window
+    size) bigger by the Windows text size, on top of the display
+    scaling. Call once, before apply(). Returns the factor used."""
+    factor = text_factor(windows_text_scale() if percent is None else percent)
+    if factor != 1.0:
+        try:
+            root.tk.call("tk", "scaling", float(root.tk.call("tk", "scaling")) * factor)
+        except Exception:
+            return 1.0
+    return factor
+
+
+def work_area(widget=None) -> tuple[int, int] | None:
+    """The free part of the screen in pixels, without the taskbar.
+    None when it is not known (not Windows, or a made-up screen size)."""
+    if os.name != "nt" or os.environ.get("CARMEN_RESIZER_SCREEN", ""):
+        return None
+    try:
+        import ctypes
+        import ctypes.wintypes as wt
+        rect = wt.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):  # SPI_GETWORKAREA
+            return rect.right - rect.left, rect.bottom - rect.top
+    except Exception:
+        pass
+    return None
+
+
 def read_scale(root) -> float:
-    """Takes the screen scaling from Tk (it follows the Windows setting
-    once the program is DPI aware)."""
+    """Takes the scaling from Tk: the display scaling of Windows (Tk
+    follows it once the program is DPI aware) times the text size put
+    in by follow_text_size()."""
     global SCALE
     try:
         SCALE = max(1.0, float(root.tk.call("tk", "scaling")) / (96 / 72))
@@ -180,9 +223,9 @@ def read_scale(root) -> float:
 
 
 def screen_size(widget) -> tuple[int, int]:
-    """The screen in pixels. SIMPLE_RESIZER_SCREEN=1366x768 lets the
+    """The screen in pixels. CARMEN_RESIZER_SCREEN=1366x768 lets the
     author try a small laptop screen on a large one."""
-    forced = os.environ.get("SIMPLE_RESIZER_SCREEN", "")
+    forced = os.environ.get("CARMEN_RESIZER_SCREEN", "")
     try:
         w, h = (int(v) for v in forced.lower().split("x"))
         return w, h
@@ -191,8 +234,7 @@ def screen_size(widget) -> tuple[int, int]:
 
 
 def apply(root) -> None:
-    """Styles every ttk widget with the current look. Call after the
-    main window exists, and again after set_mode()."""
+    """Styles every ttk widget. Call after the main window exists."""
     read_scale(root)
     root.configure(bg=BG)
     root.option_add("*Font", font(SIZE_BASE))
@@ -252,6 +294,16 @@ def apply(root) -> None:
     s.map("TEntry", bordercolor=[("focus", TEAL)], fieldbackground=[("disabled", DISABLED_BG)],
           foreground=[("disabled", DISABLED_FG)], lightcolor=[("disabled", DISABLED_BG)],
           darkcolor=[("disabled", DISABLED_BG)])
+    s.configure("TCombobox", fieldbackground=SURFACE, background=SURFACE, foreground=TEXT, bordercolor=LINE,
+                lightcolor=SURFACE, darkcolor=SURFACE, arrowcolor=TEXT, insertcolor=TEXT, padding=px(4),
+                arrowsize=px(14))
+    s.map("TCombobox", bordercolor=[("focus", TEAL)], fieldbackground=[("disabled", DISABLED_BG)],
+          foreground=[("disabled", DISABLED_FG)])
+    root.option_add("*TCombobox*Listbox.font", font(SIZE_BASE))
+    root.option_add("*TCombobox*Listbox.background", SURFACE)
+    root.option_add("*TCombobox*Listbox.foreground", TEXT)
+    root.option_add("*TCombobox*Listbox.selectBackground", TEAL)
+    root.option_add("*TCombobox*Listbox.selectForeground", "#FFFFFF")
     for name in ("TRadiobutton", "TCheckbutton"):
         s.configure(name, background=BG, foreground=TEXT, indicatorbackground=SURFACE,
                     indicatorforeground=TEAL, upperbordercolor=MUTED, lowerbordercolor=MUTED,

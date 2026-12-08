@@ -1,4 +1,4 @@
-"""Entry point for Simple Photo & Video Resizer."""
+"""Entry point for Carmen Resizer."""
 
 
 def main():

@@ -6,7 +6,7 @@ mapping stays correct after a resize (accounting for the centering
 offset introduced by scale-to-fit + letterbox).
 
 Uses a real, VISIBLE (not withdrawn) Tk window -- synthetic mouse events
-with warp=True need a mapped window to actually get delivered.
+need a mapped window to actually get delivered.
 """
 import pytest
 
@@ -73,9 +73,9 @@ def test_crop_coordinates_correct_after_resize_with_centering_offset(tk_root, sa
     x0, y0 = canvas.offset_x, canvas.offset_y
     x1, y1 = canvas.offset_x + 100, canvas.offset_y + 80
 
-    canvas.event_generate("<ButtonPress-1>", x=x0, y=y0, warp=True); tk_root.update()
-    canvas.event_generate("<B1-Motion>", x=x1, y=y1, warp=True); tk_root.update()
-    canvas.event_generate("<ButtonRelease-1>", x=x1, y=y1, warp=True); tk_root.update()
+    canvas.event_generate("<ButtonPress-1>", x=x0, y=y0); tk_root.update()
+    canvas.event_generate("<B1-Motion>", x=x1, y=y1); tk_root.update()
+    canvas.event_generate("<ButtonRelease-1>", x=x1, y=y1); tk_root.update()
 
     box = canvas.get_crop_box_real_pixels()
     assert box is not None

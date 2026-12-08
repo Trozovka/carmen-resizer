@@ -1,21 +1,23 @@
 """
 Checks a small public version manifest for a newer release.
 
-This repo is private/closed-source, so a shipped .exe can't safely query
-GitHub's API directly for its own latest release -- private-repo endpoints
-need auth, and embedding a token in a distributed binary would let anyone
-extract and misuse it. https://github.com/Trozovka/app-versions is a
-separate, small PUBLIC repo whose versions.json this polls instead, keyed
-by this repo's name. Keep APP_VERSION (app/version.py) and that manifest's
-"simple-photo-video-resizer" entry in sync on each release -- see that
-repo's README for the (manual, not yet CI-automated) update steps.
+The build repo is private, so a shipped .exe can't safely query GitHub's
+API for it -- private-repo endpoints need auth, and a token inside a
+distributed program could be taken out and misused.
+https://github.com/Trozovka/app-versions is a separate, small PUBLIC repo
+whose versions.json this polls instead, keyed
+by the program's name. Keep APP_VERSION (app/version.py) and that manifest's
+"carmen-resizer" entry in sync on each release -- see that repo's README
+for the (manual, not yet CI-automated) update steps. While the manifest
+has no "carmen-resizer" entry yet, the entry of the old name is read.
 """
 import requests
 
 from app.version import APP_NAME, APP_VERSION
 
 VERSIONS_MANIFEST_URL = "https://raw.githubusercontent.com/Trozovka/app-versions/main/versions.json"
-MANIFEST_KEY = "simple-photo-video-resizer"
+MANIFEST_KEY = "carmen-resizer"
+OLD_MANIFEST_KEY = "simple-photo-video-resizer"
 
 
 def _parse_version(text: str) -> tuple[int, ...] | None:
@@ -35,10 +37,11 @@ def check_for_update(timeout: int = 10) -> dict:
         response = requests.get(
             VERSIONS_MANIFEST_URL,
             timeout=timeout,
-            headers={"User-Agent": f"{APP_NAME.replace(' ', '').replace('&', 'And')}-App"},
+            headers={"User-Agent": f"{APP_NAME.replace(' ', '')}-App"},
         )
         response.raise_for_status()
-        entry = response.json()[MANIFEST_KEY]
+        manifest = response.json()
+        entry = manifest[MANIFEST_KEY] if MANIFEST_KEY in manifest else manifest[OLD_MANIFEST_KEY]
         latest_version = entry["version"]
         url = entry["url"]
         latest = _parse_version(latest_version)

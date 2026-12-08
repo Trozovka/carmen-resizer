@@ -121,3 +121,16 @@ def test_hit_target_true_when_no_target_specified(sample_image_path, tmp_path):
     out = str(tmp_path / "no_target.jpg")
     result = save_to_target_mb(img, out, target_mb=None)
     assert result["hit_target"] is True
+
+
+def test_see_through_png_gets_a_white_background(tmp_path):
+    from PIL import Image
+    from app.imaging import load_image
+    img = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+    img.paste((0, 150, 136, 255), (10, 10, 30, 30))
+    path = tmp_path / "logo.png"
+    img.save(path)
+    loaded = load_image(str(path))
+    assert loaded.mode == "RGB"
+    assert loaded.getpixel((2, 2)) == (255, 255, 255)
+    assert loaded.getpixel((20, 20)) == (0, 150, 136)

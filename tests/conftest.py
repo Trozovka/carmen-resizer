@@ -1,11 +1,57 @@
+import atexit
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# The fence. Before any part of the app is loaded, the place where the
+# app keeps its settings (APPDATA on Windows, XDG_CONFIG_HOME elsewhere)
+# is pointed at a throw-away folder. So no test can read or write the
+# real settings, licence or trial of the person running the tests, and
+# the one-time copy from the old folder never sees a real old folder.
+# Every test also gets its own folder (isolated_licence_folder below).
+FENCE_DIR = Path(tempfile.mkdtemp(prefix="carmen-resizer-tests-"))
+os.environ["APPDATA"] = str(FENCE_DIR)
+os.environ["XDG_CONFIG_HOME"] = str(FENCE_DIR)
+# The tests lay the app out the same on every computer, whatever the
+# Windows "Text size" of the person running them. The text size rule
+# has its own tests (tests/test_text_size.py).
+os.environ["CARMEN_RESIZER_TEXT"] = "100"
+atexit.register(shutil.rmtree, FENCE_DIR, ignore_errors=True)
+
+
+# A second fence: nothing in a test run may wait on the screen for a
+# press. Every Tk message box and every file chooser is opened by
+# tkinter.commondialog.Dialog.show, so that one door is shut for the whole
+# run, whatever a test does or forgets to stand in for (the fixture
+# no_real_message_boxes below covers the usual calls and gives the text).
+def _no_dialog(self, **options):
+    raise AssertionError(f"a real dialog in a test: {type(self).__name__} {getattr(self, 'options', '')!r}"[:1500])
+
+
+import tkinter.commondialog  # noqa: E402
+
+tkinter.commondialog.Dialog.show = _no_dialog
+
+if os.name == "nt":
+    # Windows itself must not put up an error box either (a program that
+    # stops, a missing file): errors go back to the caller. Programs
+    # started by the tests (ffmpeg) get the same setting.
+    import ctypes
+    ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)
+
+from app import license as _license_mod  # noqa: E402
+
+# The real function, kept for the few tests of the copy from the old
+# folder. They run it on their own temp folder.
+_license_mod.REAL_APP_DATA_DIR_FOR_TESTS = _license_mod.app_data_dir
 
 from app.ffmpeg_locate import get_ffmpeg_path, get_ffprobe_path  # noqa: E402
 
@@ -149,3 +195,20 @@ def pump(root, condition, timeout=20.0):
             return True
         time.sleep(0.01)
     return False
+
+
+@pytest.fixture(autouse=True)
+def no_real_message_boxes(monkeypatch):
+    """A test must never put a real message box on the screen (it would
+    wait there for a press). A box that a test does not stand in for
+    fails the test with its text."""
+    from tkinter import messagebox
+
+    def refuse(kind):
+        def box(*args, **kwargs):
+            raise AssertionError(f"real message box in a test ({kind}): {args!r}"[:1500])
+        return box
+
+    for kind in ("showinfo", "showwarning", "showerror", "askyesno", "askokcancel", "askquestion",
+                 "askretrycancel", "askyesnocancel"):
+        monkeypatch.setattr(messagebox, kind, refuse(kind))

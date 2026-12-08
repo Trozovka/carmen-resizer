@@ -144,10 +144,10 @@ def test_single_photo_is_opened_and_reduced_off_the_ui_thread(tk_root, tmp_path,
     assert ui_queue.SYNCHRONOUS is False
     main = threading.get_ident()
     threads = {}
-    real_load, real_save = photo_tab_mod.load_image, photo_tab_mod.save_to_target_mb
+    real_load, real_save = photo_tab_mod.load_image, photo_tab_mod.reduce_photo
     monkeypatch.setattr(photo_tab_mod, "load_image",
                         lambda p: (threads.__setitem__("load", threading.get_ident()), real_load(p))[1])
-    monkeypatch.setattr(photo_tab_mod, "save_to_target_mb",
+    monkeypatch.setattr(photo_tab_mod, "reduce_photo",
                         lambda *a, **k: (threads.__setitem__("save", threading.get_ident()), real_save(*a, **k))[1])
 
     tab = PhotoTab(tk_root)

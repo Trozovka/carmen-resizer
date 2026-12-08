@@ -9,7 +9,6 @@ from PIL import ImageTk
 from tkinterdnd2 import TkinterDnD
 
 from app import license as license_mod
-from app import settings
 from app.gui import theme
 from app.gui.dialogs import AboutDialog, HowToDialog, LicenceDialog, SuggestDialog
 from app.gui.photo_tab import PhotoTab
@@ -26,18 +25,31 @@ WANTED_W, WANTED_H = 760, 800
 MIN_W, MIN_H = 600, 500
 # Room kept free for the taskbar and the window's own title bar.
 SCREEN_MARGIN_H = 96
+# Room kept free inside the work area (the screen without the taskbar)
+# for the window's own title bar and frame.
+WORK_MARGIN_W, WORK_MARGIN_H = 24, 48
 
 
-def fit_window_size(screen_w: int, screen_h: int, scale: float = 1.0) -> tuple[int, int]:
-    """Width and height of the window's inside for this screen."""
+def fit_window_size(screen_w: int, screen_h: int, scale: float = 1.0,
+                    work: tuple[int, int] | None = None) -> tuple[int, int]:
+    """Width and height of the window's inside for this screen. `scale`
+    is the display scaling times the Windows text size: the window grows
+    with it, but never beyond the screen. When the work area (the screen
+    without the taskbar) is known, the window with its title bar stays
+    inside it."""
     w = min(round(WANTED_W * scale), screen_w - round(24 * scale))
     h = min(round(WANTED_H * scale), screen_h - round(SCREEN_MARGIN_H * scale))
+    if work is not None and work[0] > 0 and work[1] > 0:
+        # The title bar does not grow as fast as the layout, so the real
+        # work area leaves more room than the rule above.
+        w = min(round(WANTED_W * scale), work[0] - WORK_MARGIN_W)
+        h = min(round(WANTED_H * scale), work[1] - WORK_MARGIN_H)
     return max(w, 320), max(h, 320)
 
 
 class SettingsMenu(tk.Toplevel):
     """The list that opens under the gear. Drawn by the app itself, so
-    it has the app's font size and its Day or Night colours."""
+    it has the app's font size and colours."""
 
     def __init__(self, parent, items: list[tuple[str, object]], x_right: int, y: int):
         super().__init__(parent)
@@ -117,20 +129,25 @@ class MainWindow(TkinterDnD.Tk):
     def __init__(self):
         super().__init__()
         self.title(APP_NAME)
-        theme.set_mode(settings.get("look", "day"))
-        forced_scale = os.environ.get("SIMPLE_RESIZER_SCALE", "")
+        forced_scale = os.environ.get("CARMEN_RESIZER_SCALE", "")
         if forced_scale:  # author only: try the layout of a 125 % or 150 % screen
             try:
                 self.tk.call("tk", "scaling", float(forced_scale) * 96 / 72)
             except (ValueError, tk.TclError):
                 pass
+        # Windows "Text size" (Accessibility): everything grows with it.
+        theme.follow_text_size(self)
         theme.apply(self)
         self.ui = UiQueue(self)
         p = theme.px
         screen_w, screen_h = theme.screen_size(self)
-        w, h = fit_window_size(screen_w, screen_h, theme.SCALE)
+        work = theme.work_area(self)
+        w, h = fit_window_size(screen_w, screen_h, theme.SCALE, work)
         x = max(0, (screen_w - w) // 2)
-        y = max(0, min(p(40), (screen_h - h - p(SCREEN_MARGIN_H)) // 2 + p(8)))
+        if work is None:
+            y = max(0, min(p(40), (screen_h - h - p(SCREEN_MARGIN_H)) // 2 + p(8)))
+        else:  # the window with its title bar in the middle of the free area, a little high
+            y = max(0, min(p(40), (work[1] - h - WORK_MARGIN_H) // 2))
         self.geometry(f"{w}x{h}+{x}+{y}")
         self.minsize(min(p(MIN_W), w), min(p(MIN_H), h))
         try:
@@ -138,13 +155,15 @@ class MainWindow(TkinterDnD.Tk):
         except Exception:
             pass  # no icon file, or not Windows: the default icon stays
 
-        # Top bar, as in the maritime apps: name left, Settings top right.
-        self.bar = tk.Frame(self, height=p(52))
+        # Top bar, the same as in Carmen PDF: logo left, Settings top right.
+        self.bar = tk.Frame(self, height=p(theme.BAR_HEIGHT))
         self.bar.pack(fill="x")
         self.bar.pack_propagate(False)
         self.bar_line = tk.Frame(self, height=1)
         self.bar_line.pack(fill="x")
-        self.title_lbl = tk.Label(self.bar, text=APP_NAME, font=theme.font(theme.SIZE_TITLE, bold=True))
+        # The C mark, "carmen" and "Resizer" as one picture, drawn for this
+        # screen's scaling. Without the picture files the name is written.
+        self.title_lbl = tk.Label(self.bar, text=APP_NAME, bd=0, font=theme.font(theme.SIZE_TITLE, bold=True))
         self.title_lbl.pack(side="left", padx=p(16))
         # takefocus + Enter/Space: Settings and Licence can be reached with the keyboard too.
         self.settings_btn = tk.Label(self.bar, cursor="hand2", bd=0, takefocus=1, highlightthickness=2)
@@ -168,8 +187,8 @@ class MainWindow(TkinterDnD.Tk):
         self.photo_tab = PhotoTab(self.notebook)
         self.reduce_tab = ReduceVideoTab(self.notebook)
         self.split_tab = SplitVideoTab(self.notebook)
-        self.notebook.add(self.photo_tab, text="Photo")
-        self.notebook.add(self.reduce_tab, text="Reduce Video")
+        self.notebook.add(self.photo_tab, text="Resize Photo")
+        self.notebook.add(self.reduce_tab, text="Resize Video")
         self.notebook.add(self.split_tab, text="Split Video")
 
         self._paint_bar()
@@ -185,8 +204,12 @@ class MainWindow(TkinterDnD.Tk):
 
     def _paint_bar(self):
         self.bar.configure(bg=theme.BAR_BG)
-        self.bar_line.configure(bg=theme.LINE if theme.MODE == "night" else theme.BAR_BG)
+        self.bar_line.configure(bg=theme.BAR_BG)
         self.title_lbl.configure(bg=theme.BAR_BG, fg=theme.BAR_FG)
+        logo = theme.logo_image("teal", theme.px(theme.LOGO_HEIGHT), theme.BAR_BG)
+        if logo is not None:
+            self._logo_img = ImageTk.PhotoImage(logo)
+            self.title_lbl.configure(image=self._logo_img)
         for w in (self.settings_btn, self.plan_btn):  # the focus ring shows only with keyboard focus
             w.configure(highlightbackground=theme.BAR_BG, highlightcolor=theme.BAR_FG)
         self._draw_gear(hover=False)
@@ -212,7 +235,7 @@ class MainWindow(TkinterDnD.Tk):
         font = tkfont.Font(font=theme.font(theme.SIZE_BASE, bold=True))
         w = font.measure(self._plan_text) + theme.px(28)
         h = font.metrics("linespace") + theme.px(10)
-        color = theme.TEAL if theme.MODE == "night" else theme.BAR_FG
+        color = theme.BAR_FG
         self._pill_img = ImageTk.PhotoImage(
             theme.pill_image(w, h, color, theme.BAR_BG, line_width=max(2, theme.px(2))))
         self.plan_btn.configure(image=self._pill_img, text=self._plan_text, bg=theme.BAR_BG, fg=color,
@@ -221,10 +244,8 @@ class MainWindow(TkinterDnD.Tk):
     # --- settings menu ---------------------------------------------------------
 
     def menu_items(self) -> list[tuple[str, object]]:
-        look = "Night" if theme.MODE == "night" else "Day"
         return [
             ("How to use", lambda: HowToDialog(self)),
-            (f"Day / Night   (now: {look})", self.toggle_look),
             ("Licence", self.show_licence),
             (f"Check for updates   (this is version {APP_VERSION})",
              lambda: self._check_for_updates(silent_if_no_update=False)),
@@ -240,18 +261,6 @@ class MainWindow(TkinterDnD.Tk):
         b = self.settings_btn
         self._menu = SettingsMenu(self, self.menu_items(), b.winfo_rootx() + b.winfo_width(),
                                   b.winfo_rooty() + b.winfo_height() + theme.px(4))
-
-    def toggle_look(self):
-        self.set_look("day" if theme.MODE == "night" else "night")
-
-    def set_look(self, mode: str):
-        """Day or Night, at once and without a restart; the choice is saved."""
-        theme.set_mode(mode)
-        settings.put("look", theme.MODE)
-        theme.apply(self)
-        self._paint_bar()
-        for tab in (self.photo_tab, self.reduce_tab, self.split_tab):
-            tab.retheme()
 
     def show_licence(self):
         LicenceDialog(self, on_changed=self.refresh_plan)
@@ -308,7 +317,10 @@ def launch_main_window():
     theme.enable_dpi_awareness()  # before the first window
     theme.load_fonts()
     app = MainWindow()
-    if os.environ.get("SIMPLE_RESIZER_SHOW") or os.environ.get("SIMPLE_RESIZER_SHOTS"):
+    # A shop licence 30 days old or more is renewed quietly in the
+    # background. Never holds the window and never raises.
+    license_mod.start_quiet_renewal()
+    if any(os.environ.get(f"CARMEN_RESIZER_{name}") for name in ("SHOW", "SHOTS", "JOB")):
         from app.gui import dev_show
         dev_show.start(app)
     app.mainloop()

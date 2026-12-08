@@ -14,6 +14,8 @@ from app.version import APP_NAME, APP_VERSION
 
 SUGGEST_EMAIL = "hello@captainmunar.com"
 WEBSITE_URL = "https://captainmunar.com"
+SOURCE_SHOWN = "github.com/Trozovka/simple-photo-video-resizer-releases"
+SOURCE_URL = "https://github.com/Trozovka/simple-photo-video-resizer-releases"
 
 FREE_TEXT = "Free for good: make one photo or one video smaller at a time, with crop and trim."
 PRO_TEXT = "Pro adds: many photos or videos in one go, and Split Video (cut one video into parts)."
@@ -21,16 +23,17 @@ PRO_TEXT = "Pro adds: many photos or videos in one go, and Split Video (cut one 
 # (heading, text) pairs of the "How to use" page.
 HOW_TO_USE = [
     ("What it does",
-     "It makes photos and videos smaller, so they can be sent by email or chat. "
+     "It makes photos and videos smaller, so they are easy to send. "
      "It works on your own computer. Nothing is uploaded."),
-    ("Photo",
-     "1. Open the Photo tab. Choose a photo, or drag it into the box.\n"
+    ("Resize Photo",
+     "1. Open the Resize Photo tab. Choose a photo, or drag it into the box.\n"
      "2. Type the size you want in MB.\n"
-     "3. Press Reduce."),
-    ("Reduce Video",
-     "1. Open the Reduce Video tab. Choose a video.\n"
+     "3. Press Resize."),
+    ("Resize Video",
+     "1. Open the Resize Video tab. Choose a video.\n"
      "2. To cut the length, drag the two handles of the Trim bar.\n"
-     "3. Type the size you want in MB. Press Reduce.\n"
+     "3. Size: pick 3, 6, 10 or 25 MB, or type another number. Press Resize.\n"
+     "The new video is made no bigger than that number.\n"
      "Play shows the picture only, without sound. The new video keeps its sound."),
     ("Split Video (Pro)",
      "1. Open the Split Video tab. Choose a video.\n"
@@ -153,7 +156,7 @@ class LicenceDialog(_Dialog):
         else:
             self.para(FREE_TEXT)
             self.para(f"{PRO_TEXT} {license_mod.PRO_PRICE_TEXT}. No subscription.")
-            self.para("Already bought? Paste the licence key from your Gumroad email.")
+            self.para("Already bought? Paste the licence key from your purchase email.")
             self.key_var = tk.StringVar()
             entry = ttk.Entry(self.body, textvariable=self.key_var, font=("Consolas", theme.SIZE_BASE))
             entry.pack(fill="x", pady=(0, theme.px(8)))
@@ -240,13 +243,26 @@ class SuggestDialog(_Dialog):
 class AboutDialog(_Dialog):
     def __init__(self, parent):
         super().__init__(parent, f"About {APP_NAME}")
-        self.heading(APP_NAME)
+        logo = theme.logo_image("light", theme.px(theme.LOGO_HEIGHT), theme.SURFACE)
+        if logo is None:
+            self.heading(APP_NAME)
+        else:
+            from PIL import ImageTk
+            # The picture has an empty edge on its left; cut here so the C
+            # stands in line with the text below it.
+            logo = logo.crop((int(logo.height * 0.145), 0, logo.width, logo.height))
+            self._logo_img = ImageTk.PhotoImage(logo)
+            self.logo_lbl = tk.Label(self.body, image=self._logo_img, bg=theme.SURFACE, bd=0)
+            self.logo_lbl.pack(anchor="w", pady=(0, theme.px(10)))
         self.para(f"Version {APP_VERSION}")
-        self.para("Make photos and videos smaller, so they can be sent by email or chat. "
+        self.para("Make photos and videos smaller, so they are easy to send. "
                   "It works on your own computer. No account. Nothing is uploaded.")
         self.para("Made by John Winsome Munar, Master Mariner.")
         self.website_link = self.link("Website:  ", WEBSITE_URL, WEBSITE_URL)
         self.email_link = self.link("Email:  ", SUGGEST_EMAIL, f"mailto:{SUGGEST_EMAIL}")
+        tk.Frame(self.body, bg=theme.SURFACE, height=theme.px(8)).pack()
+        self.para("Open source, GPLv3.").pack_configure(pady=(0, theme.px(4)))
+        self.source_link = self.link("Source code:  ", SOURCE_SHOWN, SOURCE_URL)
         tk.Frame(self.body, bg=theme.SURFACE, height=theme.px(12)).pack()
         self.para("Keep your original file until you have checked the result. "
                   "The program is provided as it is, without warranty.", small=True)

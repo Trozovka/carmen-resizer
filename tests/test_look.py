@@ -1,4 +1,4 @@
-"""The look: Day and Night tokens, readable text, font sizes, the window
+"""The look: one set of colours, readable text, font sizes, the window
 on a small laptop screen, and the fast preview."""
 import time
 
@@ -7,41 +7,31 @@ import pytest
 from app.gui import theme
 
 
-@pytest.fixture(autouse=True)
-def back_to_day():
-    yield
-    theme.set_mode("day")
+def test_the_agreed_colours_same_as_carmen_pdf():
+    assert (theme.BG, theme.SURFACE, theme.TEXT, theme.MUTED, theme.LINE, theme.TEAL, theme.ORANGE) == (
+        "#F7F5F0", "#FFFFFF", "#1F2A30", "#5A6B73", "#D9DEE1", "#00695C", "#E8590C")
+    assert (theme.BAR_BG, theme.BAR_FG, theme.BAR_HEIGHT) == ("#00695C", "#FFFFFF", 52)
 
 
-def test_day_and_night_are_two_dictionaries_with_the_agreed_colours():
-    assert theme.DAY.keys() == theme.NIGHT.keys()
-    assert {k: theme.DAY[k] for k in ("bg", "surface", "text", "muted", "line", "teal", "orange")} == {
-        "bg": "#F7F5F0", "surface": "#FFFFFF", "text": "#1F2A30", "muted": "#5A6B73", "line": "#D9DEE1",
-        "teal": "#00695C", "orange": "#E8590C"}
-    assert {k: theme.NIGHT[k] for k in ("bg", "surface", "text", "muted", "line", "teal", "orange")} == {
-        "bg": "#1E272C", "surface": "#263238", "text": "#ECEFF1", "muted": "#9FB3BD", "line": "#37474F",
-        "teal": "#4DB6AC", "orange": "#FF7043"}
+def test_there_is_one_look_only():
+    import pathlib
+    app_dir = pathlib.Path(theme.__file__).parent.parent
+    for f in app_dir.rglob("*.py"):
+        text = f.read_text(encoding="utf-8")
+        for word in ("Night", "night", "set_mode", "set_look", "retheme", "toggle_look"):
+            assert word not in text, f"{f.name} still has {word}"
+    assert not hasattr(theme, "NIGHT") and not hasattr(theme, "MODES")
 
 
-def test_set_mode_swaps_the_current_values():
-    theme.set_mode("night")
-    assert (theme.MODE, theme.BG, theme.TEXT) == ("night", "#1E272C", "#ECEFF1")
-    theme.set_mode("day")
-    assert (theme.MODE, theme.BG, theme.TEXT) == ("day", "#F7F5F0", "#1F2A30")
-    assert theme.set_mode("something else") == "day"
-
-
-@pytest.mark.parametrize("mode", ["day", "night"])
-def test_every_text_colour_is_readable_on_its_background(mode):
-    t = theme.MODES[mode]
-    pairs = [("text", "bg"), ("text", "surface"), ("muted", "bg"), ("muted", "surface"), ("muted", "hover"),
-             ("text", "hover"), ("ok", "bg"), ("error", "bg"), ("error", "surface"), ("ok", "surface"),
-             ("on_teal", "teal"), ("on_teal", "teal_pressed"), ("bar_fg", "bar_bg"), ("bar_fg", "bar_hover"),
-             ("teal", "surface"), ("teal", "bg"), ("disabled_fg", "disabled_bg")]
+def test_every_text_colour_is_readable_on_its_background():
+    pairs = [("TEXT", "BG"), ("TEXT", "SURFACE"), ("MUTED", "BG"), ("MUTED", "SURFACE"), ("MUTED", "HOVER"),
+             ("TEXT", "HOVER"), ("OK", "BG"), ("ERROR", "BG"), ("ERROR", "SURFACE"), ("OK", "SURFACE"),
+             ("ON_TEAL", "TEAL"), ("ON_TEAL", "TEAL_PRESSED"), ("BAR_FG", "BAR_BG"), ("BAR_FG", "BAR_HOVER"),
+             ("TEAL", "SURFACE"), ("TEAL", "BG"), ("DISABLED_FG", "DISABLED_BG")]
     for fg, bg in pairs:
-        ratio = theme.contrast(t[fg], t[bg])
-        need = 3.0 if fg == "disabled_fg" else 4.5  # greyed-out fields may be fainter, yet still legible
-        assert ratio >= need, f"{mode}: {fg} on {bg} is only {ratio:.2f}:1"
+        ratio = theme.contrast(getattr(theme, fg), getattr(theme, bg))
+        need = 3.0 if fg == "DISABLED_FG" else 4.5  # greyed-out fields may be fainter, yet still legible
+        assert ratio >= need, f"{fg} on {bg} is only {ratio:.2f}:1"
 
 
 def test_contrast_helper_matches_known_values():
@@ -100,9 +90,10 @@ def test_settings_menu_order():
     import inspect
     from app.gui.main import MainWindow
     src = inspect.getsource(MainWindow.menu_items)
-    order = [src.index(s) for s in ('"How to use"', "Day / Night", '"Licence"', "Check for updates",
+    order = [src.index(s) for s in ('"How to use"', '"Licence"', "Check for updates",
                                     '"Suggest an improvement"', '"About"')]
     assert order == sorted(order)
+    assert "Day" not in src
 
 
 def test_about_and_how_to_use_texts():
@@ -261,9 +252,9 @@ def test_marked_crop_survives_a_window_resize(tk_root, sample_image_path):
         canvas.set_image(load_image(sample_image_path))
         tk_root.update()
         x0, y0 = canvas.offset_x + 40, canvas.offset_y + 30
-        canvas.event_generate("<ButtonPress-1>", x=x0, y=y0, warp=True); tk_root.update()
-        canvas.event_generate("<B1-Motion>", x=x0 + 200, y=y0 + 150, warp=True); tk_root.update()
-        canvas.event_generate("<ButtonRelease-1>", x=x0 + 200, y=y0 + 150, warp=True); tk_root.update()
+        canvas.event_generate("<ButtonPress-1>", x=x0, y=y0); tk_root.update()
+        canvas.event_generate("<B1-Motion>", x=x0 + 200, y=y0 + 150); tk_root.update()
+        canvas.event_generate("<ButtonRelease-1>", x=x0 + 200, y=y0 + 150); tk_root.update()
         before = canvas.get_crop_box_real_pixels()
         assert before is not None
 
@@ -274,31 +265,3 @@ def test_marked_crop_survives_a_window_resize(tk_root, sample_image_path):
         assert all(abs(a - b) <= 4 for a, b in zip(before, after)), f"{before} became {after}"
     finally:
         canvas.destroy()
-
-
-def test_look_can_change_while_the_tabs_are_open(tk_root):
-    from app.gui.reduce_tab import ReduceVideoTab
-
-    tab = ReduceVideoTab(tk_root)
-    try:
-        theme.set_mode("night")
-        theme.apply(tk_root)
-        tab.retheme()
-        assert tab.canvas.cget("bg") == theme.NIGHT["surface"]
-        assert tab.trim_bar.cget("bg") == theme.NIGHT["surface"]
-        assert tab.scroll.canvas.cget("bg") == theme.NIGHT["bg"]
-        theme.set_mode("day")
-        theme.apply(tk_root)
-        tab.retheme()
-        assert tab.canvas.cget("bg") == theme.DAY["surface"]
-    finally:
-        tab.destroy()
-
-
-def test_look_choice_is_saved():
-    from app import settings
-    assert settings.get("look", "day") == "day"
-    settings.put("look", "night")
-    assert settings.get("look") == "night"
-    settings._file().write_text("broken")
-    assert settings.get("look", "day") == "day"

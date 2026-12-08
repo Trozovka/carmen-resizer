@@ -1,6 +1,6 @@
 # Third-party notices
 
-Simple Photo & Video Resizer contains the free software listed below.
+Carmen Resizer contains the free software listed below.
 Each part stays under its own licence. Thank you to the people who
 made it.
 
@@ -43,7 +43,8 @@ Questions: hello@captainmunar.com
 
 ## Pillow (13.0.0)
 
-- Used for: opening, cropping and saving photos, and drawing the gear.
+- Used for: opening, cropping and saving photos, and drawing the gear
+  and the logo.
 - Licence: MIT-CMU (the "HPND" licence).
   https://github.com/python-pillow/Pillow/blob/main/LICENSE
 - Source: https://github.com/python-pillow/Pillow
@@ -68,6 +69,17 @@ Questions: hello@captainmunar.com
 - Licence: SIL Open Font License 1.1. The full text is in
   `IBM-PLEX-SANS-LICENSE.txt` in the install folder (in the source:
   `assets/fonts/OFL.txt`). Source: https://github.com/IBM/plex
+
+## Nunito (font)
+
+- Used for: the word "Resizer" in the logo. The font file is not inside
+  the program. The word was drawn with it once and is kept as a picture.
+- Copyright 2014 The Nunito Project Authors
+  (https://github.com/googlefonts/nunito).
+- Licence: SIL Open Font License 1.1. The full text is in
+  `NUNITO-LICENSE.txt` in the install folder (in the source:
+  `assets/logo/NUNITO-OFL.txt`). Source:
+  https://github.com/google/fonts/tree/main/ofl/nunito
 
 ## Python and Tcl/Tk
 

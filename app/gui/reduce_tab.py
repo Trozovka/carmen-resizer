@@ -35,8 +35,8 @@ class ReduceVideoTab(VideoTab):
         self.canvas.drop_target_register(DND_FILES)
         self.canvas.dnd_bind("<<Drop>>", self._on_drop)
         self.canvas.placeholder_hint = (
-            "Make a video smaller, so it can be sent by email or chat.\n"
-            "1. Choose a video.  2. Set the size in MB.  3. Press Reduce.\n"
+            "Make a video smaller, so it is easy to send.\n"
+            "1. Choose a video.  2. Pick the size in MB.  3. Press Resize.\n"
             "The new video is saved in a folder \"resized video\" beside the original."
         )
         self._show_placeholder()
@@ -56,8 +56,67 @@ class ReduceVideoTab(VideoTab):
             side="left", padx=(p(10), 0))
         # not packed yet: only shown in single-video mode
 
-        self.add_target_field("3")
-        self.encode_btn = self.add_action_button("Reduce", self._on_encode)
+        self._add_size_field("3")
+        self.encode_btn = self.add_action_button("Resize", self._on_encode)
+
+    def _add_size_field(self, default: str) -> None:
+        """"Size (MB)": common sizes to pick from; any other number can be
+        typed. The number is the size of the new file."""
+        self.target_mb_var = tk.StringVar(value=default)
+        ttk.Label(self.btn_row, text="Size (MB):").pack(side="left")
+        self.target_entry = ttk.Combobox(self.btn_row, textvariable=self.target_mb_var, width=5,
+                                         values=[str(mb) for mb in video_mod.SIZE_CHOICES_MB],
+                                         font=theme.font(theme.SIZE_BASE))
+        self.target_entry.pack(side="left", padx=(theme.px(8), theme.px(18)))
+        self.target_entry.bind("<<ComboboxSelected>>", lambda e: self._show_plan())
+        self.target_entry.bind("<Return>", lambda e: self._show_plan())
+        self.target_entry.bind("<FocusOut>", lambda e: self._show_plan(quiet=True))
+
+    def _read_target_mb(self) -> float | None:
+        try:
+            target_mb = float(self.target_mb_var.get().strip().replace(",", "."))
+        except ValueError:
+            return None
+        return target_mb if target_mb > 0 else None
+
+    def _encode_length(self) -> float:
+        """The length that will be encoded: the trimmed part, or all of it."""
+        if self.trim_bar.is_full_range():
+            return self.info.duration
+        start, end = self.trim_bar.get_trim_range()
+        return end - start
+
+    def _picture_size(self) -> tuple[int, int]:
+        crop = self.crop_box_original
+        if crop is not None and not crop.is_degenerate():
+            crop = crop.normalized(self.info.display_width, self.info.display_height)
+            return crop.width, crop.height
+        return self.info.display_width, self.info.display_height
+
+    def _plan(self, limit_mb: float) -> dict:
+        """The plan for a file of limit_mb."""
+        info = self.info
+        return video_mod.plan_fit(limit_mb, self._encode_length(), info.has_audio,
+                                  *self._picture_size(), info.fps)
+
+    def _show_plan(self, quiet: bool = False) -> None:
+        """Answer to a size being picked or typed: what the video will be."""
+        if self._busy:
+            return
+        target_mb = self._read_target_mb()
+        if target_mb is None:
+            if not quiet:
+                self.set_status("The size must be a number above 0. Example: 3 or 0.5", "error")
+            return
+        if len(self.selected_paths) == 1 and self.info is not None:
+            plan = self._plan(target_mb)
+            if plan["too_long"]:
+                self.set_status(f"{target_mb:g} MB: too small for this length. Press Reduce to see what works.",
+                                "error")
+            else:
+                self.set_status(f"{target_mb:g} MB: {video_mod.describe_plan(plan)}.")
+        elif not quiet:
+            self.set_status(f"Size set: {target_mb:g} MB.")
 
     # --- selection entry points ---------------------------------------
 
@@ -115,6 +174,7 @@ class ReduceVideoTab(VideoTab):
         self.filename_var.set(describe_video(os.path.basename(paths[0]), info))
         self._after_selection(single=True)
         self._show_loaded_preview(img, preview, error)
+        self._show_plan(quiet=True)
 
     def _after_selection(self, single: bool):
         self._show_play_button(single)
@@ -193,17 +253,23 @@ class ReduceVideoTab(VideoTab):
 
         self._pause_player_if_playing()
 
-        try:
-            target_mb = float(self.target_mb_var.get().strip().replace(",", "."))
-            if target_mb <= 0:
-                raise ValueError
-        except ValueError:
-            messagebox.showerror("Target size", "Target size (MB) must be a number above 0. Example: 3 or 0.5")
+        target_mb = self._read_target_mb()
+        if target_mb is None:
+            messagebox.showerror("Size", "The size (MB) must be a number above 0. Example: 3 or 0.5")
             return
 
         if len(self.selected_paths) == 1:
             if self.info is None:
                 return
+            self._apply_marked_crop()
+            if self._plan(target_mb)["too_long"]:
+                # Said before the work, with what would work.
+                question = video_mod.too_long_message(target_mb, self._encode_length(), self.info.has_audio,
+                                                      *self._picture_size())
+                if not messagebox.askyesno(f"Too long for {target_mb:g} MB", question, icon="warning",
+                                           default="no"):
+                    self.set_status("Not started.")
+                    return
             self._encode_single(target_mb)
         else:
             self._encode_bulk(target_mb)
@@ -214,68 +280,64 @@ class ReduceVideoTab(VideoTab):
         info = self.info
 
         trim_start, trim_end = self.trim_bar.get_trim_range()
-        trim_duration = trim_end - trim_start
-        encode_duration = trim_duration if not self.trim_bar.is_full_range() else info.duration
-
-        choice = video_mod.choose_resolution_and_bitrate(
-            target_mb, encode_duration, info.has_audio, info.display_width, info.display_height,
-        )
+        full = self.trim_bar.is_full_range()
+        encode_duration = self._encode_length()
+        plan = self._plan(target_mb)
 
         out_dir = get_output_dir(original_path, VIDEO_REDUCE_OUTPUT_SUBFOLDER)
         # Never overwrite: a taken name gets " (2)", " (3)" ... The name
         # is claimed now; ffmpeg then writes into that claimed file.
         out_path = reserve_output_path(out_dir, Path(original_path).stem, ".mp4")
-
-        cmd = video_mod.build_reduce_command(
-            self.ffmpeg, original_path, str(out_path),
-            video_kbps=choice["video_kbps"], audio_kbps=choice["audio_kbps"], has_audio=info.has_audio,
-            crop_box=self.crop_box_original, resolution_label=choice["resolution_label"],
-            source_width=info.display_width, source_height=info.display_height,
-            trim_start=trim_start, trim_duration=(None if self.trim_bar.is_full_range() else trim_duration),
-        )
-
-        warning = video_mod.unrealistic_target_warning(
-            choice["video_kbps"], choice["resolution_label"], info.display_width, info.display_height,
-        )
+        job = dict(input_path=original_path, output_path=str(out_path), plan=plan,
+                   target_mb=target_mb, duration_s=encode_duration,
+                   crop_box=self.crop_box_original,
+                   trim_start=0.0 if full else trim_start, trim_duration=None if full else encode_duration)
 
         self.set_busy(True)
         self.progress.configure(maximum=100, value=0)
         self.set_status("Reducing the video... 0%")
-        run_in_background(
-            lambda: self._single_worker(cmd, encode_duration, out_dir, out_path, choice["resolution_label"], warning),
-            self.ui, on_error=lambda e: self._on_single_failure(str(e)))
+        run_in_background(lambda: self._single_worker(job, out_dir, out_path, target_mb), self.ui,
+                          on_error=lambda e: self._on_single_failure(str(e)))
 
-    def _single_worker(self, cmd, duration, out_dir, out_path, resolution_label, warning):
+    def _single_worker(self, job, out_dir, out_path, limit_mb):
         """Runs on a worker thread; the screen is reached through self.ui only."""
-        def on_progress(pct):
-            self.ui.post_latest("progress", self._update_single_progress, pct)
+        def on_progress(pct, again):
+            self.ui.post_latest("progress", self._update_single_progress, pct, again)
 
         try:
-            video_mod.run_ffmpeg_with_progress(cmd, duration, on_progress=on_progress)
+            result = video_mod.fit_video(self.ffmpeg, on_progress=on_progress, **job)
         except video_mod.VideoProcessingError as e:
             discard(out_path)
             self.ui.post(self._on_single_failure, str(e))
             return
         record_output(out_path)
-        self.ui.post(self._on_single_success, out_dir, out_path, resolution_label, warning)
+        self.ui.post(self._on_single_success, out_dir, out_path, job["plan"], limit_mb, result)
 
-    def _update_single_progress(self, pct):
+    def _update_single_progress(self, pct, again=False):
         self.progress.configure(value=pct)
-        self.set_status(f"Reducing the video... {pct:.0f}%")
+        if again:
+            self.set_status(f"A little over the size. Once more, lower... {pct:.0f}%")
+        else:
+            self.set_status(f"Reducing the video... {pct:.0f}%")
 
     def _on_single_failure(self, message):
         self.set_busy(False)
         self.set_status("Not saved.", "error")
         messagebox.showerror("The video could not be reduced", message)
 
-    def _on_single_success(self, out_dir, out_path, resolution_label, warning):
+    def _on_single_success(self, out_dir, out_path, plan, target_mb, result):
         self.set_busy(False)
         self.progress.configure(value=100)
-        size_mb = os.path.getsize(out_path) / 1024 / 1024
-        picture = "picture size as the original" if resolution_label == "Original" else f"at {resolution_label}"
-        self.set_status(f"Saved: {out_dir.name}/{out_path.name}\n{size_mb:.2f} MB, {picture}", "ok")
-        if warning:
-            messagebox.showwarning("Target size very small", warning)
+        size_mb = result["size_bytes"] / 1024 / 1024
+        self.set_status(f"Saved: {out_dir.name}/{out_path.name}\n"
+                        f"{size_mb:.2f} MB, {video_mod.describe_plan(plan)}.",
+                        "ok" if result["under"] else "error")
+        if not result["under"]:
+            messagebox.showwarning(
+                "Size not reached",
+                f"This video could not be made as small as {target_mb:g} MB. The saved file "
+                f"is {size_mb:.2f} MB. "
+                f"Use a larger size, trim the video, or split it into parts.")
 
     def _encode_bulk(self, target_mb: float):
         self.set_busy(True)
@@ -291,37 +353,30 @@ class ReduceVideoTab(VideoTab):
         missed_target = []
         total = len(paths)
 
+        file_mb = target_mb
+
         for idx, path in enumerate(paths):
             name = os.path.basename(path)
             self.ui.post_latest("progress", self._update_bulk_progress, idx + 1, total, name, 0, idx / total * 100)
             out_path = None
             try:
                 info = video_mod.probe(self.ffprobe, path)
-                choice = video_mod.choose_resolution_and_bitrate(
-                    target_mb, info.duration, info.has_audio, info.display_width, info.display_height,
-                )
-                warning = video_mod.unrealistic_target_warning(
-                    choice["video_kbps"], choice["resolution_label"], info.display_width, info.display_height,
-                )
+                plan = video_mod.plan_fit(file_mb, info.duration, info.has_audio, info.display_width,
+                                          info.display_height, info.fps)
                 out_dir = get_output_dir(path, VIDEO_REDUCE_OUTPUT_SUBFOLDER)
                 out_path = reserve_output_path(out_dir, Path(path).stem, ".mp4")
-                cmd = video_mod.build_reduce_command(
-                    self.ffmpeg, path, str(out_path),
-                    video_kbps=choice["video_kbps"], audio_kbps=choice["audio_kbps"], has_audio=info.has_audio,
-                    resolution_label=choice["resolution_label"],
-                    source_width=info.display_width, source_height=info.display_height,
-                )
 
-                def on_progress(pct, idx=idx, name=name):
+                def on_progress(pct, again, idx=idx, name=name):
                     overall = (idx + pct / 100) / total * 100
                     self.ui.post_latest("progress", self._update_bulk_progress, idx + 1, total, name, pct, overall)
 
-                video_mod.run_ffmpeg_with_progress(cmd, info.duration, on_progress=on_progress)
+                result = video_mod.fit_video(self.ffmpeg, path, str(out_path), plan, file_mb, info.duration,
+                                             on_progress=on_progress)
                 record_output(out_path)
-                size_mb = os.path.getsize(out_path) / 1024 / 1024
-                label = choice["resolution_label"]
-                results.append((name, True, f"{size_mb:.2f} MB" + ("" if label == "Original" else f" at {label}")))
-                if warning:
+                size_mb = result["size_bytes"] / 1024 / 1024
+                results.append((name, True, f"{size_mb:.2f} MB, "
+                                            f"{plan['width']} x {plan['height']}"))
+                if plan["too_long"] or not result["under"]:
                     missed_target.append(name)
             except Exception as e:
                 if out_path is not None:
@@ -346,9 +401,9 @@ class ReduceVideoTab(VideoTab):
             if len(missed_target) > len(shown):
                 detail_lines += f"\n  ... and {len(missed_target) - len(shown)} more"
             messagebox.showwarning(
-                "Target size very small",
-                f"{target_mb:g} MB is very small for {len(missed_target)} video(s) of this length. "
-                f"The picture will likely look blocky:\n{detail_lines}",
+                "Too long for this size",
+                f"{target_mb:g} MB is too small for {len(missed_target)} video(s) of this length. "
+                f"The picture is poor, or the file is over the size:\n{detail_lines}",
             )
 
     # --- clear ---------------------------------------------------------------

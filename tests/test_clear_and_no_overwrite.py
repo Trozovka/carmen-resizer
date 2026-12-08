@@ -166,11 +166,21 @@ def test_photo_png_and_jpg_of_the_same_name_do_not_collide(tk_root, tmp_path, ba
     from PIL import Image
     from app.gui.photo_tab import PhotoTab
 
-    Image.new("RGB", (300, 200), (200, 30, 30)).save(tmp_path / "photo.png")
-    Image.new("RGB", (300, 200), (30, 30, 200)).save(tmp_path / "photo.jpg")
+    # Both are over the size asked for, so both are made again as JPEG
+    # (a photo already under the size is copied in its own format).
+    import random
+    rnd = random.Random(1)
+    red = Image.new("RGB", (300, 200))
+    red.putdata([(200 + rnd.randrange(50), rnd.randrange(60), rnd.randrange(60)) for _ in range(300 * 200)])
+    blue = Image.new("RGB", (300, 200))
+    blue.putdata([(rnd.randrange(60), rnd.randrange(60), 200 + rnd.randrange(50)) for _ in range(300 * 200)])
+    red.save(tmp_path / "photo.png")
+    blue.save(tmp_path / "photo.jpg", quality=95)
+    target_mb = 0.02
+    assert min((tmp_path / n).stat().st_size for n in ("photo.png", "photo.jpg")) > target_mb * 1024 * 1024
 
     tab = PhotoTab(tk_root)
-    tab._bulk_worker([str(tmp_path / "photo.png"), str(tmp_path / "photo.jpg")], target_mb=1.0)
+    tab._bulk_worker([str(tmp_path / "photo.png"), str(tmp_path / "photo.jpg")], target_mb=target_mb)
 
     out_dir = tmp_path / "resized photo"
     assert sorted(f.name for f in out_dir.iterdir()) == ["photo (2).jpg", "photo.jpg"]

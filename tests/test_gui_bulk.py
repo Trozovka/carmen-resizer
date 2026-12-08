@@ -248,11 +248,10 @@ def test_reduce_video_clear_output_resets_loaded_selection(tk_root, tmp_path, ff
     out_dir = get_output_dir(str(path), "resized video")
     out_path = out_dir / "clip.mp4"
     info = tab.info
-    encode_cmd = video_mod.build_reduce_command(
-        tab.ffmpeg, str(path), str(out_path), video_kbps=600, audio_kbps=96,
-        has_audio=info.has_audio, source_width=info.display_width, source_height=info.display_height,
-    )
-    tab._single_worker(encode_cmd, info.duration, out_dir, out_path, "Original", None)
+    plan = video_mod.plan_fit(1.0, info.duration, info.has_audio, info.display_width, info.display_height, info.fps)
+    job = dict(input_path=str(path), output_path=str(out_path), plan=plan, target_mb=1.0,
+               duration_s=info.duration)
+    tab._single_worker(job, out_dir, out_path, 1.5)
     assert out_path.is_file()
 
     with patch("app.gui.reduce_tab.messagebox.askyesno", return_value=True):

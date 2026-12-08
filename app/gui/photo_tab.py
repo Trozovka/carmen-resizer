@@ -11,7 +11,7 @@ from app.gui.dialogs import require_pro
 from app.gui.dnd_utils import parse_dnd_paths
 from app.gui.ui_queue import run_in_background
 from app.gui.widgets import BaseTab, CropRow, result_lines, short_status
-from app.imaging import CropBox, UnsupportedImageError, crop_image, load_image, save_to_target_mb
+from app.imaging import COPIED, KEPT, CropBox, UnsupportedImageError, crop_image, load_image, reduce_photo
 from app.output_paths import PHOTO_OUTPUT_SUBFOLDER, get_output_dir, record_output, reserve_output_path
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
@@ -23,6 +23,27 @@ def _discard(path) -> None:
         os.remove(path)
     except OSError:
         pass
+
+
+def _reduce_to_folder(original_path: str, img, target_mb: float, changed: bool):
+    """Reduces one photo into the folder beside its original. Returns
+    (folder, new file, result of reduce_photo). Never overwrites: a taken
+    name gets " (2)", " (3)" ... A half-written file is removed again."""
+    out_dir = get_output_dir(original_path, PHOTO_OUTPUT_SUBFOLDER)
+    reserved = []
+
+    def reserve(suffix):
+        reserved.append(reserve_output_path(out_dir, Path(original_path).stem, suffix))
+        return reserved[-1]
+
+    try:
+        result = reduce_photo(original_path, img, reserve, target_mb, changed=changed)
+    except Exception:
+        for path in reserved:
+            _discard(path)
+        raise
+    record_output(result["path"])
+    return out_dir, result["path"], result
 
 
 class PhotoTab(BaseTab):
@@ -42,8 +63,8 @@ class PhotoTab(BaseTab):
         self.canvas.drop_target_register(DND_FILES)
         self.canvas.dnd_bind("<<Drop>>", self._on_drop)
         self.canvas.placeholder_hint = (
-            "Make a photo smaller, so it can be sent by email or chat.\n"
-            "1. Choose a photo (JPG or PNG).  2. Set the size in MB.  3. Press Reduce.\n"
+            "Make a photo smaller, so it is easy to send.\n"
+            "1. Choose a photo (JPG or PNG).  2. Set the size in MB.  3. Press Resize.\n"
             "The new photo is saved in a folder \"resized photo\" beside the original."
         )
         self._show_placeholder()
@@ -56,7 +77,7 @@ class PhotoTab(BaseTab):
         # not packed yet: only shown in single-photo mode
 
         self.add_target_field("1")
-        self.reduce_btn = self.add_action_button("Reduce", self._on_reduce)
+        self.reduce_btn = self.add_action_button("Resize", self._on_reduce)
 
     # --- selection entry points ---------------------------------------
 
@@ -76,7 +97,8 @@ class PhotoTab(BaseTab):
         paths = parse_dnd_paths(event.data)
         image_paths = [p for p in paths if p.lower().endswith(IMAGE_EXTENSIONS)]
         if not image_paths:
-            messagebox.showerror("File type not supported", "Drop JPG or PNG photos here.")
+            messagebox.showerror("File type not supported",
+                                 "This program reads JPG and PNG photos. Drop JPG or PNG photos here.")
             return
         self._load_selection(image_paths)
 
@@ -119,7 +141,7 @@ class PhotoTab(BaseTab):
             return
         self.set_status("")
         if isinstance(error, UnsupportedImageError):
-            messagebox.showerror("Cannot open photo", str(error))
+            messagebox.showerror("This file cannot be opened", str(error))
         else:
             messagebox.showerror("Cannot open photo", f"The photo could not be opened:\n{error}")
 
@@ -180,21 +202,15 @@ class PhotoTab(BaseTab):
             self._on_crop()  # a marked rectangle is used, also without pressing Crop
         original_path = self.selected_paths[0]
         img = self.pil_image
+        # Cropped: a plain copy of the file would lose the crop.
+        changed = img is not self.original_pil_image and img.size != self.original_pil_image.size
         self.set_busy(True)
         self.progress.configure(mode="indeterminate")
         self.progress.start(12)
         self.set_status("Reducing the photo...")
 
         def work():
-            out_dir = get_output_dir(original_path, PHOTO_OUTPUT_SUBFOLDER)
-            # Never overwrite: a taken name gets " (2)", " (3)" ...
-            out_path = reserve_output_path(out_dir, Path(original_path).stem, ".jpg")
-            try:
-                result = save_to_target_mb(img, str(out_path), target_mb=target_mb)
-            except Exception:
-                _discard(out_path)
-                raise
-            record_output(out_path)
+            out_dir, out_path, result = _reduce_to_folder(original_path, img, target_mb, changed)
             return out_dir, out_path, result
 
         run_in_background(work, self.ui,
@@ -214,8 +230,12 @@ class PhotoTab(BaseTab):
     def _on_single_done(self, target_mb, out_dir, out_path, result):
         self._stop_working()
         self.progress["value"] = 100
+        where = f"{out_dir.name}/{out_path.name}"
+        first = {COPIED: f"Already small enough: copied as it is.\n{where}",
+                 KEPT: f"It could not be made smaller: copied as it is.\n{where}"}.get(result["how"],
+                                                                                    f"Saved: {where}")
         self.set_status(
-            f"Saved: {out_dir.name}/{out_path.name}\n"
+            f"{first}\n"
             f"{result['size_mb']:.2f} MB, {result['width']} x {result['height']} px",
             "ok",
         )
@@ -243,19 +263,14 @@ class PhotoTab(BaseTab):
         for i, path in enumerate(paths, start=1):
             name = os.path.basename(path)
             self.ui.post_latest("status", self.set_status, f"Photo {i} of {total}: {name}")
-            out_path = None
             try:
                 img = load_image(path)
-                out_dir = get_output_dir(path, PHOTO_OUTPUT_SUBFOLDER)
-                out_path = reserve_output_path(out_dir, Path(path).stem, ".jpg")
-                result = save_to_target_mb(img, str(out_path), target_mb=target_mb)
-                record_output(out_path)
-                results.append((name, True, f"{result['size_mb']:.2f} MB"))
+                _, _, result = _reduce_to_folder(path, img, target_mb, changed=False)
+                note = ", copied as it is" if result["how"] in (COPIED, KEPT) else ""
+                results.append((name, True, f"{result['size_mb']:.2f} MB{note}"))
                 if not result["hit_target"]:
                     missed_target.append((name, result["size_mb"]))
             except Exception as e:
-                if out_path is not None:
-                    _discard(out_path)
                 results.append((name, False, str(e)))
             self.ui.post_latest("progress", self.progress.configure, {"value": i})
 

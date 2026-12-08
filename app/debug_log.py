@@ -7,7 +7,7 @@ needing a console.
 """
 import logging
 
-from app.license import app_data_dir
+from app import license as license_mod
 
 _logger: logging.Logger | None = None
 
@@ -17,9 +17,9 @@ def get_logger() -> logging.Logger:
     if _logger is not None:
         return _logger
 
-    logger = logging.getLogger("simple_photo_video_resizer")
+    logger = logging.getLogger("carmen_resizer")
     logger.setLevel(logging.INFO)
-    handler = logging.FileHandler(app_data_dir() / "debug.log", encoding="utf-8")
+    handler = logging.FileHandler(license_mod.app_data_dir() / "debug.log", encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     logger.addHandler(handler)
     logger.propagate = False

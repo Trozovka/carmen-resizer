@@ -15,8 +15,11 @@ Design choices (see README for the "why"):
   spacing.
 """
 import json
+import math
 import os
+import shutil
 import subprocess
+import tempfile
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,6 +54,7 @@ class VideoInfo:
     display_height: int      # height as actually displayed/played (post-rotation)
     rotation: int            # normalized 0/90/180/270
     has_audio: bool
+    fps: float = 30.0        # pictures a second
 
 
 @dataclass
@@ -120,6 +124,19 @@ def extract_rotation(video_stream: dict) -> int:
     return rotation
 
 
+def _parse_fps(text) -> float:
+    """"30/1" or "29.97" as a number; 0.0 when it cannot be read."""
+    try:
+        if "/" in str(text):
+            a, b = str(text).split("/", 1)
+            value = float(a) / float(b)
+        else:
+            value = float(text)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return 0.0
+    return value if 1.0 <= value <= 240.0 else 0.0
+
+
 def probe(ffprobe_path: str, path: str) -> VideoInfo:
     cmd = [ffprobe_path, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path]
     try:
@@ -153,6 +170,7 @@ def probe(ffprobe_path: str, path: str) -> VideoInfo:
         raise UnsupportedVideoError(f"'{Path(path).name}' has an invalid video stream.")
 
     rotation = extract_rotation(video_stream)
+    fps = _parse_fps(video_stream.get("avg_frame_rate")) or _parse_fps(video_stream.get("r_frame_rate")) or 30.0
 
     if rotation in (90, 270):
         display_width, display_height = height, width
@@ -167,6 +185,7 @@ def probe(ffprobe_path: str, path: str) -> VideoInfo:
         display_height=display_height,
         rotation=rotation,
         has_audio=audio_stream is not None,
+        fps=fps,
     )
 
 
@@ -448,3 +467,188 @@ def run_ffmpeg_with_progress(cmd: list[str], duration_s: float, on_progress=None
         raise VideoProcessingError(f"ffmpeg failed:\n{stderr_output[-2000:]}")
     if on_progress:
         on_progress(100.0)
+
+
+# --- Target size: a video made to stay UNDER a size in MB -----------------
+#
+# Two passes of x264, so the size asked for is met closely. The bitrate
+# comes from the size and the length. The sound gets less when the size
+# is small. The picture size and the pictures a second are stepped down
+# until each pixel gets enough bits, so the picture stays readable. After
+# the work the file is measured; if it is over, it is done once more,
+# lower.
+
+SIZE_CHOICES_MB = (3, 6, 10, 25)
+# The number picked is the size of the new file, in MB as Windows
+# Explorer shows them.
+_FILE_MB = 1024 * 1024             # MB as Windows Explorer shows it
+MIN_WATCHABLE_VIDEO_KBPS = 100     # below this the picture is too poor to watch
+_FIT_SAFETY = 0.96                 # room for the file's own tables
+_MIN_BITS_PER_PIXEL = 0.018
+# (short edge in pixels or None for "as the original", most pictures a second)
+_FIT_LADDER = [(None, 30), (1080, 30), (720, 30), (720, 15), (480, 15), (360, 15), (240, 12)]
+
+
+def _round_down_mb(mb: float) -> str:
+    """"2" for 2.047, "6.8" for 6.82: never rounded up, so the number
+    said is safe to use. Very small sizes keep two digits."""
+    if mb >= 0.1:
+        return f"{math.floor(mb * 10) / 10:g}"
+    if mb <= 0:
+        return "0"
+    step = 10 ** (math.floor(math.log10(mb)) - 1)
+    return f"{math.floor(mb / step) * step:.2g}"
+
+
+def _fit_audio(total_kbps: float) -> tuple[int, int]:
+    """(sound kbit/s, channels) for a total bitrate."""
+    if total_kbps >= 1200:
+        return 96, 2
+    if total_kbps >= 500:
+        return 64, 2
+    if total_kbps >= 250:
+        return 48, 1
+    return 32, 1
+
+
+def _even(n: float) -> int:
+    return max(2, int(round(n / 2)) * 2)
+
+
+def plan_fit(target_mb: float, duration_s: float, has_audio: bool, width: int, height: int,
+             fps: float = 30.0) -> dict:
+    """Works out how to make a video of this length and picture size fit
+    under target_mb. Returns video_kbps, audio_kbps, audio_channels,
+    width, height, fps (None = left as it is), out_fps, too_long."""
+    duration_s = max(0.1, duration_s)
+    fps = fps if fps and fps > 0 else 30.0
+    total_kbps = target_mb * 1024 * 1024 * 8 * _FIT_SAFETY / duration_s / 1000
+    audio_kbps, channels = _fit_audio(total_kbps) if has_audio else (0, 0)
+    if has_audio and total_kbps < 110:
+        audio_kbps = max(8, min(32, int(total_kbps * 0.3)))  # far too long: the sound gives way too
+    video_kbps = int(total_kbps - audio_kbps)
+    too_long = video_kbps < MIN_WATCHABLE_VIDEO_KBPS
+    video_kbps = max(10, video_kbps)
+
+    short = min(width, height)
+    chosen = None
+    for edge, max_fps in _FIT_LADDER:
+        if edge is not None and edge >= short:
+            continue  # never make the picture bigger
+        scale = 1.0 if edge is None else edge / short
+        out_w, out_h = (width, height) if edge is None else (_even(width * scale), _even(height * scale))
+        out_fps = min(fps, max_fps)
+        chosen = (out_w, out_h, out_fps)
+        if video_kbps * 1000 / (out_w * out_h * out_fps) >= _MIN_BITS_PER_PIXEL:
+            break
+    out_w, out_h, out_fps = chosen
+    return {
+        "video_kbps": video_kbps, "audio_kbps": audio_kbps, "audio_channels": channels,
+        "width": out_w, "height": out_h,
+        "fps": None if out_fps >= fps - 0.5 else out_fps, "out_fps": out_fps,
+        "too_long": too_long,
+    }
+
+
+def describe_plan(plan: dict) -> str:
+    """"1280 x 720, 15 pictures a second" for the status line."""
+    return f"{plan['width']} x {plan['height']}, {plan['out_fps']:.0f} pictures a second"
+
+
+def _length_words(duration_s: float) -> str:
+    minutes, seconds = divmod(int(round(duration_s)), 60)
+    if minutes and seconds:
+        return f"{minutes} min {seconds} s"
+    return f"{minutes} min" if minutes else f"{seconds} s"
+
+
+def too_long_message(limit_mb: float, duration_s: float, has_audio: bool, width: int, height: int) -> str:
+    """What to tell the user BEFORE the work when the video is too long
+    for a file of limit_mb: the size that works, and how many parts
+    Split Video would make."""
+    file_mb = limit_mb
+    need_kbps = MIN_WATCHABLE_VIDEO_KBPS + (32 if has_audio else 0)
+    need_file_bytes = need_kbps * 1000 * duration_s / 8 / _FIT_SAFETY
+    needed_limit = max(math.ceil(limit_mb + 0.001),
+                       math.ceil(need_file_bytes / _FILE_MB))
+    part_mb = float(_round_down_mb(file_mb))
+    parts = len(compute_size_based_split(duration_s, part_mb, has_audio,
+                                         reasonable_default_kbps(width, height)))
+    return (
+        f"This video is {_length_words(duration_s)} long. At {part_mb:g} MB "
+        f"the picture would be too poor to watch.\n\n"
+        f"What works:\n"
+        f"  {needed_limit} MB or more, or\n"
+        f"  Trim it shorter, or\n"
+        f"  Split Video: {parts} parts of about {part_mb:g} MB each.\n\n"
+        f"Resize to {limit_mb:g} MB anyway?"
+    )
+
+
+def build_fit_commands(ffmpeg_path: str, input_path: str, output_path: str, plan: dict, passlog: str,
+                       crop_box: CropBox | None = None, trim_start: float = 0.0,
+                       trim_duration: float | None = None) -> tuple[list[str], list[str]]:
+    """The two ffmpeg commands (first pass, second pass) for a plan of plan_fit."""
+    filters = []
+    if crop_box and not crop_box.is_degenerate():
+        filters.append(f"crop={crop_box.width}:{crop_box.height}:{crop_box.left}:{crop_box.top}")
+    if plan.get("fps"):
+        filters.append(f"fps={plan['fps']:g}")
+    filters.append(f"scale={plan['width']}:{plan['height']}:flags=lanczos")
+
+    common = [ffmpeg_path, "-y"]
+    if trim_start > 0:
+        common += ["-ss", f"{trim_start:.3f}"]
+    common += ["-i", input_path]
+    if trim_duration is not None:
+        common += ["-t", f"{trim_duration:.3f}"]
+    common += ["-vf", ",".join(filters), "-c:v", "libx264", "-preset", "medium",
+               "-b:v", f"{plan['video_kbps']}k", "-pix_fmt", "yuv420p", "-passlogfile:v", passlog]
+    # ":v": the pass belongs to the picture only. Without it newer ffmpeg
+    # looks for a pass file of the sound too and stops.
+    first = common + ["-pass:v", "1", "-an", "-f", "null", os.devnull]
+    second = common + ["-pass:v", "2"]
+    if plan.get("audio_kbps"):
+        second += ["-c:a", "aac", "-b:a", f"{plan['audio_kbps']}k", "-ac", str(plan["audio_channels"])]
+    else:
+        second += ["-an"]
+    second += ["-movflags", "+faststart", output_path]
+    return first, second
+
+
+def fit_video(ffmpeg_path: str, input_path: str, output_path: str, plan: dict, target_mb: float,
+              duration_s: float, on_progress=None, crop_box: CropBox | None = None,
+              trim_start: float = 0.0, trim_duration: float | None = None) -> dict:
+    """Encodes to output_path with two passes and measures the result.
+    A file over target_mb is done once more with a lower bitrate.
+    on_progress(percent, again) - again is True in the second run.
+    Returns size_bytes, under (True when at or under the size), runs,
+    video_kbps (of the last run)."""
+    target_bytes = target_mb * 1024 * 1024
+    video_kbps = plan["video_kbps"]
+    work_dir = tempfile.mkdtemp(prefix="carmen-resizer-pass-")
+    try:
+        for run in (1, 2):
+            again = run == 2
+            first, second = build_fit_commands(
+                ffmpeg_path, input_path, output_path, dict(plan, video_kbps=video_kbps),
+                os.path.join(work_dir, "pass"), crop_box, trim_start, trim_duration)
+
+            def half(offset, again=again):
+                if on_progress is None:
+                    return None
+                return lambda pct: on_progress(offset + pct / 2, again)
+
+            run_ffmpeg_with_progress(first, duration_s, on_progress=half(0))
+            run_ffmpeg_with_progress(second, duration_s, on_progress=half(50))
+            size = os.path.getsize(output_path)
+            get_logger().info("Fit run %d: asked %.2f MB, got %d bytes at %d kbit/s video",
+                              run, target_mb, size, video_kbps)
+            if size <= target_bytes or again:
+                break
+            # Over: take the surplus (and half as much again) off the video bitrate.
+            surplus_kbps = (size - target_bytes) * 8 / max(0.1, duration_s) / 1000
+            video_kbps = max(8, int(video_kbps - surplus_kbps * 1.5 - 2))
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+    return {"size_bytes": size, "under": size <= target_bytes, "runs": run, "video_kbps": video_kbps}

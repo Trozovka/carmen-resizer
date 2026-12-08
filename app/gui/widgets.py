@@ -104,9 +104,6 @@ class ScrollArea(ttk.Frame):
             step = -1 if event.delta > 0 else 1
         self.canvas.yview_scroll(step * 2, "units")
 
-    def retheme(self):
-        self.canvas.configure(bg=theme.BG)
-
 
 class CropRow(ttk.Frame):
     """Hint on the left, Crop and Clear Crop on the right. The same row
@@ -231,13 +228,6 @@ class BaseTab(ttk.Frame):
         if self.action_btn is not None:
             self.action_btn.config(state=state)
         self.clear_btn.config(state=state)
-
-    def retheme(self) -> None:
-        self.scroll.retheme()
-        for name in ("canvas", "trim_bar"):
-            w = getattr(self, name, None)
-            if w is not None and hasattr(w, "retheme"):
-                w.retheme()
 
     # --- Clear: only files this app made ---------------------------------------
 
