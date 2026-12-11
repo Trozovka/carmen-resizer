@@ -154,6 +154,10 @@ class MainWindow(TkinterDnD.Tk):
             self.iconbitmap(default=str(theme.icon_path()))  # also used by the dialogs
         except Exception:
             pass  # no icon file, or not Windows: the default icon stays
+        if os.name != "nt":
+            self._icon_photo = theme.linux_icon_photo(self)  # kept: Tk drops a picture nobody holds
+            if self._icon_photo is not None:
+                self.iconphoto(True, self._icon_photo)
 
         # Top bar, the same as in Carmen PDF: logo left, Settings top right.
         self.bar = tk.Frame(self, height=p(theme.BAR_HEIGHT))
@@ -316,9 +320,14 @@ class MainWindow(TkinterDnD.Tk):
 def launch_main_window():
     theme.enable_dpi_awareness()  # before the first window
     theme.load_fonts()
+    # A licence the server ended in an earlier session switches off now,
+    # at the start, never in the middle of a session.
+    ended_line = license_mod.begin_session()
     app = MainWindow()
-    # A shop licence 30 days old or more is renewed quietly in the
-    # background. Never holds the window and never raises.
+    if ended_line:
+        app.after(800, lambda: messagebox.showinfo("Licence", ended_line, parent=app))
+    # Renewal (30 days old or more) and the silent daily check run in the
+    # background. They never hold the window, saving, or raise.
     license_mod.start_quiet_renewal()
     if any(os.environ.get(f"CARMEN_RESIZER_{name}") for name in ("SHOW", "SHOTS", "JOB")):
         from app.gui import dev_show

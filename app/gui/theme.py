@@ -89,6 +89,8 @@ def load_fonts() -> bool:
     not installed into Windows). Call before the first window is made.
     Anywhere it fails, the app simply uses Segoe UI."""
     global FONT, FONT_BOLD
+    if sys.platform.startswith("linux"):
+        return _load_fonts_linux()
     if os.name != "nt":
         return False
     try:
@@ -106,6 +108,43 @@ def load_fonts() -> bool:
     except Exception:
         pass
     return False
+
+
+def _load_fonts_linux() -> bool:
+    """Linux: the same packed IBM Plex Sans, made known to this program
+    only through fontconfig (nothing is installed into the system)."""
+    global FONT, FONT_BOLD
+    try:
+        import ctypes
+        fc = ctypes.CDLL("libfontconfig.so.1")
+        fc.FcConfigGetCurrent.restype = ctypes.c_void_p
+        fc.FcConfigAppFontAddFile.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        config = fc.FcConfigGetCurrent()
+        loaded = 0
+        for name in _FONT_FILES:
+            path = _fonts_dir() / name
+            if path.is_file():
+                loaded += 1 if fc.FcConfigAppFontAddFile(config, str(path).encode()) else 0
+        if loaded >= len(_FONT_FILES):
+            FONT = "IBM Plex Sans"
+            FONT_BOLD = "IBM Plex Sans SmBld"  # fontconfig knows the SemiBold file by this name too
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def linux_icon_photo(master):
+    """Linux: the window icon as a picture (Tk on Linux cannot use .ico).
+    None when it cannot be made."""
+    try:
+        from PIL import Image, ImageTk
+        with Image.open(icon_path()) as ico:
+            ico.size = max(ico.ico.sizes())  # the largest picture in the .ico
+            picture = ico.convert("RGBA")
+        return ImageTk.PhotoImage(picture, master=master)
+    except Exception:
+        return None
 
 
 def icon_path() -> Path:

@@ -6,4 +6,4 @@ exists and how the two stay in sync.
 Until version 1.2.0 the program was called Simple Photo & Video Resizer."""
 
 APP_NAME = "Carmen Resizer"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"

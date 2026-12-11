@@ -74,13 +74,14 @@ jobs:
           # --onedir (not --onefile): a onefile build unpacks the whole
           # bundle (ffmpeg included) to a temp folder on EVERY start,
           # which made the app very slow to open.
-          pyinstaller --onedir --noconsole --name "SimplePhotoVideoResizer" `
-            --icon assets\app.ico `
+          pyinstaller --onedir --noconsole --name "CarmenResizer" `
+            --icon assets\carmen.ico `
             --version-file version_info.txt `
             --add-binary "ffmpeg.exe;." `
             --add-binary "ffprobe.exe;." `
             --add-data "assets\fonts;assets\fonts" `
-            --add-data "assets\app.ico;assets" `
+            --add-data "assets\carmen.ico;assets" `
+            --add-data "assets\logo\*.png;assets\logo" `
             --collect-all tkinterdnd2 `
             main.py
 
@@ -95,12 +96,12 @@ jobs:
           }
 
       - name: Publish/update "latest-build" release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: latest-build
           name: Latest build
           body: |
             Automatically built from the latest push to `main`.
-            Download and run `SimplePhotoVideoResizerSetup.exe` to install.
+            Download and run `CarmenResizerSetup.exe` to install.
           make_latest: true
-          files: installer_output/SimplePhotoVideoResizerSetup.exe
+          files: installer_output/CarmenResizerSetup.exe

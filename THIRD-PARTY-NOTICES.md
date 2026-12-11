@@ -28,6 +28,12 @@ Questions: hello@captainmunar.com
   and it will be sent to you.
 - FFmpeg is a trademark of Fabrice Bellard. This app is not made or
   endorsed by the FFmpeg project.
+- The Linux program has no FFmpeg inside. It starts the `ffmpeg` and
+  `ffprobe` programs of the Linux system (on Ubuntu and Linux Mint: the
+  package `ffmpeg`, installed with `sudo apt install ffmpeg`). That
+  FFmpeg comes from the system under its own licence (GPL for the
+  Ubuntu build); its source is offered by the Linux system
+  (`apt source ffmpeg`).
 
 ## OpenCV (opencv-python-headless 5.0.0.93)
 
@@ -51,7 +57,8 @@ Questions: hello@captainmunar.com
 
 ## tkinterdnd2 (0.6.2)
 
-- Used for: dragging files from Windows Explorer into the app.
+- Used for: dragging files from Windows Explorer (or the Linux file
+  manager) into the app.
 - Licence: MIT. Source: https://github.com/Eliav2/tkinterdnd2
 - It contains tkdnd (BSD-style licence), https://github.com/petasis/tkdnd
 

@@ -11,6 +11,8 @@ by the program's name. Keep APP_VERSION (app/version.py) and that manifest's
 for the (manual, not yet CI-automated) update steps. While the manifest
 has no "carmen-resizer" entry yet, the entry of the old name is read.
 """
+import sys
+
 import requests
 
 from app.version import APP_NAME, APP_VERSION
@@ -18,6 +20,11 @@ from app.version import APP_NAME, APP_VERSION
 VERSIONS_MANIFEST_URL = "https://raw.githubusercontent.com/Trozovka/app-versions/main/versions.json"
 MANIFEST_KEY = "carmen-resizer"
 OLD_MANIFEST_KEY = "simple-photo-video-resizer"
+# The Linux program asks only for its own entry ("carmen-resizer-linux"),
+# so it never points to the Windows installer. While the file has no
+# Linux entry there is no newer Linux version to tell about.
+LINUX = sys.platform.startswith("linux")
+LINUX_MANIFEST_KEY = MANIFEST_KEY + "-linux"
 
 
 def _parse_version(text: str) -> tuple[int, ...] | None:
@@ -41,7 +48,10 @@ def check_for_update(timeout: int = 10) -> dict:
         )
         response.raise_for_status()
         manifest = response.json()
-        entry = manifest[MANIFEST_KEY] if MANIFEST_KEY in manifest else manifest[OLD_MANIFEST_KEY]
+        if LINUX:
+            entry = manifest.get(LINUX_MANIFEST_KEY) or {"version": APP_VERSION, "url": ""}
+        else:
+            entry = manifest[MANIFEST_KEY] if MANIFEST_KEY in manifest else manifest[OLD_MANIFEST_KEY]
         latest_version = entry["version"]
         url = entry["url"]
         latest = _parse_version(latest_version)

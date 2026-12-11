@@ -227,7 +227,10 @@ def test_refunded_or_released_licence_switches_pro_off(setup, code, data):
     d, _, answers = setup
     _save(d, make_token(iat=time.time() - 31 * 86400))
     answers["/api/renew"] = (code, data)
-    assert license_mod.renew_quietly() == "removed"
+    assert license_mod.renew_quietly() == "ended"
+    # never in the middle of a session
+    assert license_mod.status()["plan"] == "pro"
+    assert license_mod.begin_session()
     assert _record(d) is None
     assert license_mod.status()["plan"] != "pro"
 
@@ -248,6 +251,7 @@ def test_background_renewal_never_raises(setup, monkeypatch):
     def boom(now=None):
         raise RuntimeError("anything at all")
     monkeypatch.setattr(license_mod, "renew_quietly", boom)
-    t = license_mod.start_quiet_renewal()
+    monkeypatch.setattr(license_mod, "check_quietly", boom)
+    t = license_mod.start_quiet_renewal(first_wait=0, rounds=1)
     t.join(5)
     assert not t.is_alive()

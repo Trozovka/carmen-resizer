@@ -147,7 +147,9 @@ def test_dialogs_open_and_close(tk_root, monkeypatch):
     monkeypatch.setattr(dialogs._Dialog, "show", lambda self: None)
     for make in (lambda: dialogs.LicenceDialog(tk_root), lambda: dialogs.SuggestDialog(tk_root),
                  lambda: dialogs.AboutDialog(tk_root), lambda: dialogs.HowToDialog(tk_root),
-                 lambda: dialogs.ProNeededDialog(tk_root, "Split Video")):
+                 lambda: dialogs.ProNeededDialog(tk_root, "Split Video"),
+                 lambda: dialogs.QuestionDialog(tk_root, "Licence", "Question?", "Move it here", "Cancel",
+                                                lambda yes: None)):
         d = make()
         d.update_idletasks()
         d.destroy()
@@ -173,4 +175,60 @@ def test_suggest_needs_a_few_words(tk_root, monkeypatch):
     d.text.insert("1.0", "Add a bigger preview please")
     d._send()
     assert len(opened) == 1 and opened[0].startswith("mailto:hello@captainmunar.com")
+    d.destroy()
+
+
+def _labels(widget):
+    out = []
+    for w in widget.winfo_children():
+        if w.winfo_class() in ("Label", "TButton"):
+            out.append(w.cget("text"))
+        out.extend(_labels(w))
+    return out
+
+
+def test_licence_dialog_free_shows_lost_key_line_and_privacy(tk_root, monkeypatch):
+    from app.gui import dialogs
+    from app import licence_server
+    _free(monkeypatch)
+    monkeypatch.setattr(dialogs._Dialog, "show", lambda self: None)
+    d = dialogs.LicenceDialog(tk_root)
+    texts = _labels(d.body)
+    assert "Lost your key? On " in texts and "captainmunar.com" in texts
+    assert ' press "Send email in case you lost your keys".' in texts
+    assert any(licence_server.PRIVACY_LINE in t for t in texts)
+    d.destroy()
+
+
+def test_licence_dialog_asks_before_moving_and_moves_on_yes(tk_root, monkeypatch):
+    from app.gui import dialogs
+    _free(monkeypatch)
+    monkeypatch.setattr(dialogs._Dialog, "show", lambda self: None)
+    d = dialogs.LicenceDialog(tk_root, key="CR-ABCDE-FGH12-34567-89XYZ")
+    asked = []
+    monkeypatch.setattr(dialogs, "QuestionDialog",
+                        lambda parent, title, text, yes, no, answered: asked.append((text, yes, no, answered)))
+    moved = []
+    monkeypatch.setattr(d, "_activate", lambda move=False: moved.append(move))
+    d._ask_move("This licence is active on another computer. Move it to this computer?")
+    text, yes, no, answered = asked[0]
+    assert (yes, no) == ("Move it here", "Cancel")
+    answered(False)
+    assert moved == []
+    answered(True)
+    assert moved == [True]
+    d.destroy()
+
+
+def test_licence_dialog_pro_has_move_to_another_computer(tk_root, monkeypatch):
+    from app.gui import dialogs
+    monkeypatch.setattr(license_mod, "status", lambda now=None: {"plan": "pro", "trial_days_left": 0})
+    monkeypatch.setattr(license_mod, "licence_lines", lambda now=None: {
+        "offline_line": "Pro needs to go online once in the next 12 days.", "renew_line": "",
+        "notice": "", "can_move_away": True})
+    monkeypatch.setattr(dialogs._Dialog, "show", lambda self: None)
+    d = dialogs.LicenceDialog(tk_root)
+    texts = _labels(d.body)
+    assert "Move to another computer" in texts
+    assert "Pro needs to go online once in the next 12 days." in texts
     d.destroy()

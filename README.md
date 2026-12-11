@@ -38,6 +38,16 @@ hello@captainmunar.com. GitHub: [github.com/Trozovka](https://github.com/Trozovk
 6. Settings is the gear at the top right: How to use, Licence, Check for
    updates, Suggest an improvement, About.
 
+## New in 1.4.0
+
+- One computer per licence key. Enter the key on a new computer and the
+  program asks if the licence should move there ("Move it here"), up to
+  3 times a year. Settings > Licence has "Move to another computer".
+- Pro works 12 months offline; the licence screen warns 60 days before.
+- A quiet daily check when online. It never blocks opening or saving
+  and never ends Pro in the middle of your work.
+- "Lost your key?" line in Settings > Licence.
+
 ## New in 1.3.0
 
 - New name: Carmen Resizer. New logo in the top bar and in About, new
@@ -151,11 +161,30 @@ email, press "Unlock Pro".
   licence server at licence.captainmunar.com (`app/licence_server.py`).
   The server sends back a signed licence for this computer, saved in
   `activation.json`. Every later start checks that signature offline.
-  Two computers per key.
+- One computer. Move it to a new computer yourself, up to 3 times a
+  year (at least 30 days apart). On the new computer enter the key: the
+  program asks "Move it here". Or on the old computer: Settings >
+  Licence > Move to another computer. More than that: write to
+  hello@captainmunar.com with your key. (The same rules as in TrimStab,
+  PassPlan and Carmen PDF.)
+- Pro works 12 months offline. From 60 days before the end the licence
+  screen says "Pro needs to go online once in the next N days." Work is
+  never blocked.
 - When the signed licence is 30 days old or more, the program renews it
-  quietly in the background at start. No internet: nothing changes. A
-  refunded purchase or a released computer: Pro switches off on this
-  computer.
+  quietly in the background. When online it also checks once a day, in
+  the background, that the licence is still active. It sends only the
+  licence key and a scrambled code made from this computer's ID (a
+  SHA-256 of the Windows MachineGuid, never the ID itself). Pro ends
+  only when the server clearly answers that the licence was refunded or
+  moved to another computer, and then only from the next start of the
+  program. No answer, an error or a blocked line changes nothing.
+- Lost your key? On captainmunar.com press "Send email in case you lost
+  your keys" (link in Settings > Licence).
+- Nothing the program writes into your photos and videos carries your
+  name or email.
+- Test builds only: started with the variable
+  `CARMEN_LICENCE_SERVER=sandbox` the program talks to the sandbox copy
+  of the licence server. Without it, always the live server.
 - Older keys bought on Gumroad before the shop opened still activate the
   old way: checked once with Gumroad, up to 5 activations, refunded or
   disputed purchases refused. Every later start checks the local record
@@ -163,8 +192,6 @@ email, press "Unlock Pro".
 - Keys bought under the old name keep working. The licence code was not
   changed by the rename.
 - A licence problem never stops the program: it falls back to Free.
-- Limit: there is no "free my old computer" button in the program yet;
-  a buyer who needs one writes to hello@captainmunar.com.
 
 ## Settings folder
 

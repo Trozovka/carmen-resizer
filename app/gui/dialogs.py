@@ -1,16 +1,28 @@
 """Settings (the gear, top right): How to use, Licence, Suggest an
 improvement, About. Also the one question shown when a free user reaches
 a Pro tool."""
+import sys
 import threading
 import tkinter as tk
 import urllib.parse
 import webbrowser
 from tkinter import ttk
 
+from app import licence_server
 from app import license as license_mod
 from app.gui import theme
 from app.gui.ui_queue import UiQueue
 from app.version import APP_NAME, APP_VERSION
+
+# The last line of About. The Linux program carries no FFmpeg of its own:
+# it uses the ffmpeg of the system (apt package "ffmpeg").
+if sys.platform.startswith("linux"):
+    ABOUT_PARTS_TEXT = ("It uses OpenCV, Pillow and other free software. Their licences are in the file "
+                        "THIRD-PARTY-NOTICES in the folder of the program. For videos it uses FFmpeg of "
+                        "your Linux system, which is not part of this program and keeps its own licence.")
+else:
+    ABOUT_PARTS_TEXT = ("It uses FFmpeg, OpenCV, Pillow and other free software. Their licences are in the file "
+                        "THIRD-PARTY-NOTICES in the folder of the program.")
 
 SUGGEST_EMAIL = "hello@captainmunar.com"
 WEBSITE_URL = "https://captainmunar.com"
@@ -83,15 +95,19 @@ class _Dialog(tk.Toplevel):
         lbl.pack(fill="x", pady=(0, theme.px(10)))
         return lbl
 
-    def link(self, prefix: str, shown: str, url: str) -> tk.Label:
-        """A line "prefix shown" where `shown` is underlined and opens url."""
+    def link(self, prefix: str, shown: str, url: str, suffix: str = "", small: bool = False) -> tk.Label:
+        """A line "prefix shown suffix" where `shown` is underlined and opens url."""
+        size = theme.SIZE_HINT if small else theme.SIZE_BASE
+        color = theme.MUTED if small else theme.TEXT
         row = tk.Frame(self.body, bg=theme.SURFACE)
         row.pack(fill="x", pady=(0, theme.px(4)))
-        tk.Label(row, text=prefix, bg=theme.SURFACE, fg=theme.TEXT, font=theme.font(theme.SIZE_BASE)).pack(side="left")
-        font = theme.font(theme.SIZE_BASE, underline=True)
+        tk.Label(row, text=prefix, bg=theme.SURFACE, fg=color, font=theme.font(size)).pack(side="left")
+        font = theme.font(size, underline=True)
         lbl = tk.Label(row, text=shown, bg=theme.SURFACE, fg=theme.TEAL, cursor="hand2", font=font)
         lbl.pack(side="left")
         lbl.bind("<Button-1>", lambda _e: webbrowser.open(url))
+        if suffix:
+            tk.Label(row, text=suffix, bg=theme.SURFACE, fg=color, font=theme.font(size)).pack(side="left")
         return lbl
 
     def buttons(self) -> tk.Frame:
@@ -143,49 +159,68 @@ class HowToDialog(_Dialog):
 
 
 class LicenceDialog(_Dialog):
-    def __init__(self, parent, on_changed=None):
+    def __init__(self, parent, on_changed=None, key: str = "", error: str = ""):
         super().__init__(parent, "Licence")
         self._on_changed = on_changed
         self.ui = UiQueue(self)
         st = license_mod.status()
+        lines = license_mod.licence_lines()
         self.heading("Licence")
         self.para(license_mod.plan_line(st) + ".", bold=True, color=theme.TEXT)
+        for text in (lines["offline_line"], lines["renew_line"], lines["notice"]):
+            if text:
+                self.para(text)
         row = None
         if st["plan"] == "pro":
             self.para("Thank you for buying Pro. Nothing more to do.")
+            self.status_lbl = self.para(error, color=theme.ERROR) if error else None
+            self.para(licence_server.PRIVACY_LINE, small=True)
+            row = self.buttons()
+            if lines["can_move_away"]:
+                self.move_btn = ttk.Button(row, text="Move to another computer", command=self._move_away)
+                self.move_btn.pack(side="right")
         else:
             self.para(FREE_TEXT)
             self.para(f"{PRO_TEXT} {license_mod.PRO_PRICE_TEXT}. No subscription.")
             self.para("Already bought? Paste the licence key from your purchase email.")
-            self.key_var = tk.StringVar()
+            self.key_var = tk.StringVar(value=key)
             entry = ttk.Entry(self.body, textvariable=self.key_var, font=("Consolas", theme.SIZE_BASE))
             entry.pack(fill="x", pady=(0, theme.px(8)))
             entry.bind("<Return>", lambda _e: self._activate())
             entry.focus_set()
-            self.status_lbl = self.para("", color=theme.ERROR)
-            self.para("The key is checked once over the internet. After that Pro works offline.", small=True)
+            self.link("Lost your key? On ", "captainmunar.com", licence_server.LOST_KEY_URL,
+                      suffix=f' press "{licence_server.LOST_KEY_BUTTON}".', small=True)
+            self.status_lbl = self.para(error, color=theme.ERROR)
+            self.para("The key is checked once over the internet. After that Pro works offline. "
+                      + licence_server.PRIVACY_LINE, small=True)
             row = self.buttons()
             self.activate_btn = ttk.Button(row, text="Unlock Pro", style="Accent.TButton", command=self._activate)
             self.activate_btn.pack(side="right")
             ttk.Button(row, text="Buy Pro", command=lambda: webbrowser.open(license_mod.BUY_URL)).pack(
                 side="right", padx=theme.px(8))
         row = row or self.buttons()
-        ttk.Button(row, text="Close", command=self.destroy).pack(side="right" if st["plan"] == "pro" else "left")
+        ttk.Button(row, text="Close", command=self.destroy).pack(side="left")
         self.show()
 
-    def _activate(self):
+    def _activate(self, move: bool = False):
         key = self.key_var.get().strip()
         if not key:
             self.status_lbl.config(text="Please enter your licence key.", fg=theme.ERROR)
             return
         self.activate_btn.config(state="disabled")
         self.status_lbl.config(text="Checking the key...", fg=theme.TEXT)
-        threading.Thread(target=self._worker, args=(key,), daemon=True).start()
+        threading.Thread(target=self._worker, args=(key, move), daemon=True).start()
 
-    def _worker(self, key: str):
+    def _worker(self, key: str, move: bool = False):
         # Worker thread: the result goes to the window through the queue.
         try:
-            license_mod.activate(key)
+            if move:
+                license_mod.activate(key, move=True)
+            else:
+                license_mod.activate(key)
+        except license_mod.MoveQuestion as e:
+            self.ui.post(self._ask_move, str(e))
+            return
         except license_mod.LicenseError as e:
             self.ui.post(self._failed, str(e))
             return
@@ -193,6 +228,49 @@ class LicenceDialog(_Dialog):
             self.ui.post(self._failed, "The key could not be checked. Please try again.")
             return
         self.ui.post(self._done)
+
+    def _ask_move(self, question: str):
+        # Active on another computer: ask before moving it here.
+        self.status_lbl.config(text="", fg=theme.TEXT)
+
+        def answered(yes: bool):
+            if yes:
+                self._activate(move=True)
+            else:
+                self.activate_btn.config(state="normal")
+        QuestionDialog(self, "Licence", question, licence_server.MOVE_YES, licence_server.MOVE_NO, answered)
+
+    def _move_away(self):
+        def answered(yes: bool):
+            if not yes:
+                return
+            self.move_btn.config(state="disabled")
+            threading.Thread(target=self._move_worker, daemon=True).start()
+        QuestionDialog(self, licence_server.RELEASE_TITLE, licence_server.RELEASE_TEXT, "Move", "Cancel", answered)
+
+    def _move_worker(self):
+        try:
+            message = license_mod.move_away()
+        except license_mod.LicenseError as e:
+            self.ui.post(self._move_failed, str(e))
+            return
+        except Exception:
+            self.ui.post(self._move_failed, license_mod.UNREACHABLE_MESSAGE)
+            return
+        self.ui.post(self._moved, message)
+
+    def _move_failed(self, message: str):
+        parent, on_changed = self.master, self._on_changed
+        self.destroy()
+        LicenceDialog(parent, on_changed, error=message)
+
+    def _moved(self, message: str):
+        parent = self.master
+        self.destroy()
+        if self._on_changed:
+            self._on_changed()
+        from tkinter import messagebox
+        messagebox.showinfo("Licence", message, parent=parent)
 
     def _failed(self, message: str):
         self.status_lbl.config(text=message, fg=theme.ERROR)
@@ -205,6 +283,36 @@ class LicenceDialog(_Dialog):
             self._on_changed()
         from tkinter import messagebox
         messagebox.showinfo("Pro", "Pro is unlocked on this computer.", parent=parent)
+
+
+class QuestionDialog(_Dialog):
+    """A question with two named buttons (tk's own boxes only say Yes / No).
+    answered(True) for the first button, answered(False) for the other,
+    Escape or closing the window."""
+
+    def __init__(self, parent, title: str, text: str, yes: str, no: str, answered):
+        super().__init__(parent, title)
+        self._answered = answered
+        self._done = False
+        self.para(text)
+        row = self.buttons()
+        ttk.Button(row, text=yes, style="Accent.TButton", command=lambda: self._answer(True)).pack(side="right")
+        ttk.Button(row, text=no, command=lambda: self._answer(False)).pack(side="right", padx=theme.px(8))
+        self.bind("<Escape>", lambda _e: self._answer(False))
+        self.protocol("WM_DELETE_WINDOW", lambda: self._answer(False))
+        self.show()
+
+    def _answer(self, yes: bool):
+        if self._done:
+            return
+        self._done = True
+        parent = self.master
+        self.destroy()
+        try:
+            parent.grab_set()  # the licence window takes the keyboard back
+        except tk.TclError:
+            pass
+        self._answered(yes)
 
 
 class SuggestDialog(_Dialog):
@@ -266,8 +374,7 @@ class AboutDialog(_Dialog):
         tk.Frame(self.body, bg=theme.SURFACE, height=theme.px(12)).pack()
         self.para("Keep your original file until you have checked the result. "
                   "The program is provided as it is, without warranty.", small=True)
-        self.para("It uses FFmpeg, OpenCV, Pillow and other free software. Their licences are in the file "
-                  "THIRD-PARTY-NOTICES in the folder of the program.", small=True)
+        self.para(ABOUT_PARTS_TEXT, small=True)
         row = self.buttons()
         ttk.Button(row, text="Close", style="Accent.TButton", command=self.destroy).pack(side="right")
         self.show()

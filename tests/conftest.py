@@ -212,3 +212,12 @@ def no_real_message_boxes(monkeypatch):
     for kind in ("showinfo", "showwarning", "showerror", "askyesno", "askokcancel", "askquestion",
                  "askretrycancel", "askyesnocancel"):
         monkeypatch.setattr(messagebox, kind, refuse(kind))
+
+
+@pytest.fixture(autouse=True)
+def windows_update_entry(monkeypatch):
+    """The tests of the update check describe the Windows program, also
+    when they run on Linux. tests/test_linux.py sets this back itself."""
+    from app import update_check
+
+    monkeypatch.setattr(update_check, "LINUX", False)

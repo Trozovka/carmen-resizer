@@ -20,15 +20,15 @@ REPO = Path(__file__).resolve().parent.parent
 
 def test_name_and_version():
     assert APP_NAME == "Carmen Resizer"
-    assert APP_VERSION == "1.3.0"
+    assert APP_VERSION == "1.4.0"
 
 
 def test_version_is_the_same_everywhere_it_is_written():
     info = (REPO / "version_info.txt").read_text(encoding="utf-8")
-    assert "filevers=(1, 3, 0, 0)" in info and "prodvers=(1, 3, 0, 0)" in info
-    assert info.count("u'1.3.0.0'") == 2
+    assert "filevers=(1, 4, 0, 0)" in info and "prodvers=(1, 4, 0, 0)" in info
+    assert info.count("u'1.4.0.0'") == 2
     iss = (REPO / "installer.iss").read_text(encoding="utf-8")
-    assert "AppVersion=1.3.0" in iss and "VersionInfoVersion=1.3.0" in iss
+    assert "AppVersion=1.4.0" in iss and "VersionInfoVersion=1.4.0" in iss
     settings_lines = "\n".join(ln for ln in iss.splitlines() if not ln.startswith(";"))
     assert "1.2.0" not in info and "1.2.0" not in settings_lines
 
@@ -319,7 +319,7 @@ def test_about_shows_the_light_logo_and_the_new_name(main_window, monkeypatch):
     assert d.title() == "About Carmen Resizer"
     assert d.logo_lbl.cget("image")
     texts = [w.cget("text") for w in d.body.winfo_children() if w.winfo_class() == "Label"]
-    assert "Version 1.3.0" in texts
+    assert "Version 1.4.0" in texts
     assert not [t for t in texts if "Simple" in t or "Kantan" in t]
     assert "Open source, GPLv3." in texts
     opened = []

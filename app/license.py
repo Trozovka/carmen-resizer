@@ -5,9 +5,13 @@ Two kinds of Pro key:
   - Keys from the captainmunar.com shop (CR-XXXXX-XXXXX-XXXXX-XXXXX).
     They are checked by the licence server (see app/licence_server.py):
     the server answers with a signed licence (a token) for this computer,
-    two computers per key. Every start checks the token offline. When it
-    is 30 days old or more it is renewed quietly in the background; a
-    refunded purchase or a released computer switches Pro off.
+    one computer per key. When the key is active on another computer,
+    the buyer is asked if it should move here (3 moves in 12 months).
+    Every start checks the token offline (it lasts 12 months). When it
+    is 30 days old or more it is renewed quietly in the background, and
+    once a day a silent check asks if it is still active. A refunded
+    licence, or one moved to another computer, ends Pro from the next
+    start of the program; nothing else ever does.
   - Older keys bought on Gumroad before the shop opened. They still
     activate the old way, described below.
 
@@ -28,6 +32,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import threading
 import time
 import uuid
@@ -57,6 +62,10 @@ APP_DATA_FOLDER_NAME = "CarmenResizer"
 # files are copied once into the new folder; the old folder is left as it is.
 OLD_APP_DATA_FOLDER_NAME = "SimplePhotoVideoResizer"
 ACTIVATION_FILENAME = "activation.json"
+# When the silent daily check last had an answer, and the one sentence
+# left for the buyer after Pro ended at a start of the program.
+CHECK_FILENAME = "licence-check.json"
+NOTICE_FILENAME = "licence-notice.json"
 # Licence activation, trial date, settings, and the list of files the app wrote.
 CARRIED_OVER_FILES = (ACTIVATION_FILENAME, "trial.json", "settings.json", "written_files.json")
 CARRY_OVER_MARK = "carried-over.json"
@@ -83,6 +92,12 @@ UNREACHABLE_MESSAGE = (
 
 class LicenseError(Exception):
     """User-facing licensing failure — message is safe to show as-is."""
+
+
+class MoveQuestion(LicenseError):
+    """The key is active on another computer and can move here. The
+    program asks the buyer (question text); on yes it calls
+    activate(key, move=True)."""
 
 
 def _settings_base() -> Path:
@@ -138,9 +153,11 @@ def _activation_file() -> Path:
 def get_machine_fingerprint() -> str:
     """
     Derived from the Windows install's MachineGuid, readable from the
-    registry without admin rights. On non-Windows platforms (this app
-    only ships for Windows) falls back to a MAC-address-derived value,
-    purely so this module can be exercised during development.
+    registry without admin rights. On Linux it is the system's
+    /etc/machine-id (made once when the system is installed, readable
+    by every user). Elsewhere it falls back to a MAC-address-derived
+    value, purely so this module can be exercised during development.
+    Only the SHA-256 of it ever leaves the computer.
     """
     if os.name == "nt":
         try:
@@ -154,8 +171,22 @@ def get_machine_fingerprint() -> str:
         except OSError:
             raw = f"fallback-{uuid.getnode()}"
     else:
-        raw = f"dev-fallback-{uuid.getnode()}"
+        raw = _linux_machine_id() or f"dev-fallback-{uuid.getnode()}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _linux_machine_id() -> str | None:
+    """The machine ID of a Linux system, or None (not Linux, or no ID)."""
+    if not sys.platform.startswith("linux"):
+        return None
+    for name in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+        try:
+            text = Path(name).read_text(encoding="ascii").strip()
+        except (OSError, UnicodeDecodeError):
+            continue
+        if text:
+            return text
+    return None
 
 
 def _load_activation() -> dict | None:
@@ -168,10 +199,13 @@ def _load_activation() -> dict | None:
         return None
 
 
-def _save_activation(license_key: str, fingerprint: str, token: str | None = None) -> None:
+def _save_activation(license_key: str, fingerprint: str, token: str | None = None,
+                     ended: str | None = None) -> None:
     data = {"license_key": license_key, "fingerprint": fingerprint}
     if token:
         data["token"] = token
+    if ended:
+        data["ended"] = ended
     f = _activation_file()
     tmp = f.with_name(f.name + ".saving")
     tmp.write_text(json.dumps(data), encoding="utf-8")
@@ -275,9 +309,12 @@ def verify_license_online(license_key: str) -> dict:
     return data
 
 
-def _activate_shop_key(license_key: str) -> None:
+def _activate_shop_key(license_key: str, move: bool = False) -> None:
     fingerprint = get_machine_fingerprint()
     body = {"key": license_key, "mid": fingerprint, "platform": SHOP_PLATFORM, "product": SHOP_PRODUCT}
+    if move:
+        # Only after the buyer said yes to moving the licence here.
+        body["move"] = True
     try:
         code, data = _shop_call("/api/activate", body)
     except (requests.RequestException, TimeoutError, OSError) as e:
@@ -285,7 +322,14 @@ def _activate_shop_key(license_key: str) -> None:
     token = data.get("token")
     if code == 200 and token and _token_payload(token) is not None:
         _save_activation(license_key, fingerprint, token)
+        _clear_notice()
         return
+    if code == 409 and data.get("error") == "seats" and "can_move" in data and not move:
+        # Active on another computer: ask, or say when a move is possible.
+        question = licence_server.move_question(data)
+        if question:
+            raise MoveQuestion(question)
+        raise LicenseError(licence_server.move_refused(data))
     message = str(data.get("message") or "").strip()
     if 400 <= code < 500 and message:
         # The server's sentences are written for the user already
@@ -294,14 +338,16 @@ def _activate_shop_key(license_key: str) -> None:
     raise LicenseError("Unexpected answer from the licence server. Please try again.")
 
 
-def activate(license_key: str) -> None:
+def activate(license_key: str, move: bool = False) -> None:
     """
     Full first-launch activation. Raises LicenseError with a message safe
-    to show directly to the user on any failure.
+    to show directly to the user on any failure, and MoveQuestion when
+    the key is active on another computer and can move here. move=True
+    only after the buyer said yes to that question.
     """
     license_key = (license_key or "").strip()
     if licence_server.looks_like_shop_key(license_key, SHOP_KEY_PREFIX):
-        _activate_shop_key(license_key)
+        _activate_shop_key(license_key, move=move)
         return
 
     # An older key bought on Gumroad before the shop opened.
@@ -325,15 +371,27 @@ def activate(license_key: str) -> None:
     _save_activation(license_key, get_machine_fingerprint())
 
 
+def _mark_ended(token: str, reason: str) -> bool:
+    """Notes that the server ended Pro on this computer. Pro goes on
+    until the program is closed; begin_session() switches it off at the
+    next start. Only the record the answer was about is marked (not a
+    key entered again in the meantime)."""
+    record = _load_activation()
+    if not record or record.get("token") != token:
+        return False
+    _save_activation(record.get("license_key", ""), record.get("fingerprint", ""), token, ended=reason)
+    return True
+
+
 def renew_quietly(now: float | None = None) -> str:
     """Renews a shop licence that is 30 days old or more. Returns what
-    happened: "none" (nothing to do), "renewed", "removed" (the server
+    happened: "none" (nothing to do), "renewed", "ended" (the server
     said the purchase is no longer active or this computer was released:
-    Pro switches off) or "error" (no answer: nothing changes, the token
-    stays good until its end date)."""
+    Pro switches off at the next start) or "error" (no answer: nothing
+    changes, the token stays good until its end date)."""
     now = time.time() if now is None else now
     record = _load_activation()
-    if not record or not record.get("token"):
+    if not record or not record.get("token") or record.get("ended"):
         return "none"
     token = record["token"]
     payload = _token_payload(token, now)
@@ -341,30 +399,184 @@ def renew_quietly(now: float | None = None) -> str:
         return "none"
     try:
         code, data = _shop_call("/api/renew", {"token": token, "key": record.get("license_key", "")})
-    except (requests.RequestException, TimeoutError, OSError):
+    except Exception:
         return "error"
+    data = data if isinstance(data, dict) else {}
     new_token = data.get("token")
     if code == 200 and new_token and _token_payload(new_token, now) is not None:
-        _save_activation(record.get("license_key", ""), get_machine_fingerprint(), new_token)
+        current = _load_activation() or {}
+        if current.get("token") == token:  # not replaced meanwhile
+            _save_activation(record.get("license_key", ""), get_machine_fingerprint(), new_token)
         return "renewed"
-    message = str(data.get("message") or "").lower()
-    if data.get("error") in ("revoked", "seat") or "no longer active" in message or "released" in message:
-        _remove_activation()
-        return "removed"
+    reason = licence_server.renew_says_ended(code, data)
+    if reason and _mark_ended(token, reason):
+        return "ended"
     return "error"
 
 
-def _renew_in_background() -> None:
+def _check_state() -> dict:
     try:
-        renew_quietly()
+        d = json.loads((app_data_dir() / CHECK_FILENAME).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_check_state(state: dict) -> None:
+    try:
+        (app_data_dir() / CHECK_FILENAME).write_text(json.dumps(state), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def check_quietly(now: float | None = None) -> str:
+    """The silent daily check. At most once a day, only with a shop
+    licence that is good on this computer. Sends only the key, this
+    computer's code from the token (a SHA-256, never the raw ID), the
+    platform and the product. Returns "none" (nothing to do), "ok"
+    (the server answered and Pro stays: ok or unknown), "ended"
+    (refunded or freed: Pro switches off at the next start) or "error"
+    (no answer, busy or an error page: nothing changes, try again in an
+    hour)."""
+    now = time.time() if now is None else now
+    record = _load_activation()
+    if not record or not record.get("token") or record.get("ended"):
+        return "none"  # no shop licence (older keys skip the check)
+    token = record["token"]
+    payload = _token_payload(token, now)
+    if payload is None:
+        return "none"  # not good here now: the renewal deals with it
+    state = _check_state()
+    last, tried = float(state.get("last", 0) or 0), float(state.get("tried", 0) or 0)
+    if last > now or tried > now:  # clock set back
+        last = tried = 0
+    if now - last < licence_server.CHECK_EVERY_SECONDS or now - tried < licence_server.CHECK_RETRY_SECONDS:
+        return "none"
+    body = {"key": record.get("license_key", ""), "mid": payload["mid"],
+            "platform": SHOP_PLATFORM, "product": SHOP_PRODUCT}
+    try:
+        code, data = _shop_call("/api/check", body)
     except Exception:
-        pass  # never stops the program
+        code, data = 0, {}
+    if code != 200:
+        _save_check_state({"last": last, "tried": now})
+        return "error"
+    _save_check_state({"last": now, "tried": now})
+    reason = licence_server.check_says_ended(code, data)
+    if reason and _mark_ended(token, reason):
+        return "ended"
+    return "ok"
 
 
-def start_quiet_renewal() -> threading.Thread:
-    """Runs renew_quietly in a background thread. Never blocks the
-    window and never raises."""
-    t = threading.Thread(target=_renew_in_background, daemon=True)
+def begin_session() -> str | None:
+    """Called once when the program starts, before anything asks for
+    the plan. A licence the server ended during an earlier session
+    switches off now: the record is removed and one neutral sentence is
+    kept for the licence screen. Returns that sentence when it happened
+    at this start, else None. Never raises."""
+    try:
+        record = _load_activation()
+        if not record or record.get("ended") not in ("refunded", "freed"):
+            return None
+        reason = record["ended"]
+        _remove_activation()
+        (app_data_dir() / NOTICE_FILENAME).write_text(json.dumps({"reason": reason}), encoding="utf-8")
+        return licence_server.ended_line(reason)
+    except Exception:
+        return None
+
+
+def _clear_notice() -> None:
+    try:
+        (app_data_dir() / NOTICE_FILENAME).unlink()
+    except OSError:
+        pass
+
+
+def licence_lines(now: float | None = None) -> dict:
+    """The quiet lines of the licence screen. Never raises, never needs
+    internet:
+      offline_line  Pro needs to go online soon (from 60 days before the end)
+      renew_line    the 12 months offline have passed: go online once
+      notice        Pro ended at a start (refunded, or now on another computer)
+      can_move_away a shop licence is active here ("Move to another computer")"""
+    now = time.time() if now is None else now
+    out = {"offline_line": "", "renew_line": "", "notice": "", "can_move_away": False}
+    try:
+        record = _load_activation() or {}
+        token = record.get("token")
+        if token:
+            payload = _token_payload(token, now)
+            if payload is not None:
+                days = licence_server.offline_days_left(payload, now)
+                if days:
+                    out["offline_line"] = licence_server.offline_line(days)
+                out["can_move_away"] = True
+            elif licence_server.check_token(token, SHOP_PRODUCT, get_machine_fingerprint(), now,
+                                            public_b64=licence_server.PUBLIC_KEY_B64,
+                                            allow_expired=True) is not None:
+                out["renew_line"] = licence_server.RENEW_LINE
+        elif not record:
+            f = app_data_dir() / NOTICE_FILENAME
+            if f.is_file():
+                reason = json.loads(f.read_text(encoding="utf-8")).get("reason", "")
+                out["notice"] = licence_server.ended_line(reason)
+    except Exception:
+        pass
+    return out
+
+
+def move_away() -> str:
+    """ "Move to another computer" on this computer: frees its place on
+    the licence (this counts as a move on the server). Returns the
+    sentence to show. On ok the key and token are deleted here; on any
+    error Pro and the token stay and LicenseError carries the sentence."""
+    record = _load_activation()
+    if not record or not record.get("token"):
+        raise LicenseError("There is no licence on this computer to move.")
+    payload = _token_payload(record["token"])
+    mid = payload["mid"] if payload else get_machine_fingerprint()
+    body = {"key": record.get("license_key", ""), "mid": mid, "platform": SHOP_PLATFORM}
+    try:
+        code, data = _shop_call("/api/release", body)
+    except Exception as e:
+        raise LicenseError(UNREACHABLE_MESSAGE) from e
+    data = data if isinstance(data, dict) else {}
+    if code == 200 and data.get("ok") is True:
+        _remove_activation()
+        _clear_notice()
+        return licence_server.RELEASE_DONE
+    message = str(data.get("message") or "").strip()
+    if 400 <= code < 500 and message:
+        raise LicenseError(message[:300])
+    raise LicenseError("Unexpected answer from the licence server. Please try again.")
+
+
+def _background_round() -> None:
+    for fn in (renew_quietly, check_quietly):
+        try:
+            fn()
+        except Exception:
+            pass  # never stops the program
+
+
+def _background_loop(first_wait: float, every: float, rounds: int | None) -> None:
+    time.sleep(first_wait)
+    n = 0
+    while True:
+        _background_round()
+        n += 1
+        if rounds is not None and n >= rounds:
+            return
+        time.sleep(every)
+
+
+def start_quiet_renewal(first_wait: float = 20.0, every: float = 3600.0,
+                        rounds: int | None = None) -> threading.Thread:
+    """Renewal and the daily check in one background thread: first a
+    little after the start, then every hour (each does its work only
+    when it is due). Never blocks the window and never raises."""
+    t = threading.Thread(target=_background_loop, args=(first_wait, every, rounds), daemon=True)
     t.start()
     return t
 

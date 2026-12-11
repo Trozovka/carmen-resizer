@@ -8,8 +8,8 @@
 [Setup]
 AppId={{7B6C2B0E-51D4-4D0B-8E57-3A0C5D2E91A4}}
 AppName=Carmen Resizer
-AppVersion=1.3.0
-AppVerName=Carmen Resizer 1.3.0
+AppVersion=1.4.0
+AppVerName=Carmen Resizer 1.4.0
 AppPublisher=John Winsome Munar
 AppPublisherURL=https://captainmunar.com
 AppSupportURL=https://captainmunar.com
@@ -28,7 +28,7 @@ OutputDir=installer_output
 OutputBaseFilename=CarmenResizerSetup
 SetupIconFile=assets\carmen.ico
 WizardSmallImageFile=assets\installer\carmen-icon-light-55.bmp,assets\installer\carmen-icon-light-69.bmp,assets\installer\carmen-icon-light-83.bmp,assets\installer\carmen-icon-light-110.bmp,assets\installer\carmen-icon-light-138.bmp
-VersionInfoVersion=1.3.0
+VersionInfoVersion=1.4.0
 VersionInfoProductName=Carmen Resizer
 VersionInfoDescription=Carmen Resizer Setup
 VersionInfoCompany=John Winsome Munar
