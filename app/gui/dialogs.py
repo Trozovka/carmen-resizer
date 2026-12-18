@@ -167,7 +167,7 @@ class LicenceDialog(_Dialog):
         lines = license_mod.licence_lines()
         self.heading("Licence")
         self.para(license_mod.plan_line(st) + ".", bold=True, color=theme.TEXT)
-        for text in (lines["offline_line"], lines["renew_line"], lines["notice"]):
+        for text in (lines.get("owner_line", ""), lines["offline_line"], lines["renew_line"], lines["notice"]):
             if text:
                 self.para(text)
         row = None

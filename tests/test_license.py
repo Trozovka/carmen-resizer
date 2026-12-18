@@ -35,18 +35,18 @@ def test_no_local_activation_by_default():
 
 def test_activate_first_use_saves_local_record():
     with patch.object(license_mod.requests, "post", return_value=_fake_response({"success": True, "uses": 1})):
-        license_mod.activate("FAKE-LICENSE-KEY-1234")
+        license_mod.activate("FA4E0000-0000ABCD-1111EEEE-2222FFFF")
 
     assert license_mod.has_valid_local_activation() is True
 
     record = json.loads((license_mod.app_data_dir() / license_mod.ACTIVATION_FILENAME).read_text())
-    assert record["license_key"] == "FAKE-LICENSE-KEY-1234"
+    assert record["license_key"] == "FA4E0000-0000ABCD-1111EEEE-2222FFFF"
     assert record["fingerprint"] == license_mod.get_machine_fingerprint()
 
 
 def test_activate_fifth_use_is_allowed():
     with patch.object(license_mod.requests, "post", return_value=_fake_response({"success": True, "uses": 5})):
-        license_mod.activate("FAKE-LICENSE-KEY-FIFTH")
+        license_mod.activate("FA4E0001-0000ABCD-1111EEEE-2222FFFF")
 
     assert license_mod.has_valid_local_activation() is True
 
@@ -54,7 +54,7 @@ def test_activate_fifth_use_is_allowed():
 def test_activate_sixth_use_is_refused():
     with patch.object(license_mod.requests, "post", return_value=_fake_response({"success": True, "uses": 6})):
         with pytest.raises(license_mod.LicenseError, match="activated 5 times"):
-            license_mod.activate("FAKE-LICENSE-KEY-USED")
+            license_mod.activate("FA4E0002-0000ABCD-1111EEEE-2222FFFF")
 
     assert license_mod.has_valid_local_activation() is False
 
@@ -64,7 +64,7 @@ def test_activate_refunded_or_disputed_purchase_is_refused(flag):
     payload = {"success": True, "uses": 1, "purchase": {flag: True}}
     with patch.object(license_mod.requests, "post", return_value=_fake_response(payload)):
         with pytest.raises(license_mod.LicenseError, match="refunded or disputed"):
-            license_mod.activate("FAKE-LICENSE-KEY-REFUNDED")
+            license_mod.activate("FA4E0003-0000ABCD-1111EEEE-2222FFFF")
 
     assert license_mod.has_valid_local_activation() is False
 
@@ -72,7 +72,7 @@ def test_activate_refunded_or_disputed_purchase_is_refused(flag):
 def test_activate_calls_gumroad_once_with_increment_true():
     with patch.object(license_mod.requests, "post",
                        return_value=_fake_response({"success": True, "uses": 1})) as post:
-        license_mod.activate("FAKE-LICENSE-KEY-ONCE")
+        license_mod.activate("FA4E0004-0000ABCD-1111EEEE-2222FFFF")
 
     assert post.call_count == 1
     sent = post.call_args.kwargs["data"]
@@ -95,7 +95,7 @@ def test_activate_network_failure_raises_clear_error():
 
 def test_ensure_licensed_skips_network_when_local_record_matches():
     with patch.object(license_mod.requests, "post", return_value=_fake_response({"success": True, "uses": 1})):
-        license_mod.activate("FAKE-LICENSE-KEY-5678")
+        license_mod.activate("FA4E0005-0000ABCD-1111EEEE-2222FFFF")
 
     with patch.object(license_mod.requests, "post", side_effect=AssertionError("should not call network")):
         assert license_mod.ensure_licensed() is True

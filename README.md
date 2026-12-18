@@ -38,6 +38,11 @@ hello@captainmunar.com. GitHub: [github.com/Trozovka](https://github.com/Trozovk
 6. Settings is the gear at the top right: How to use, Licence, Check for
    updates, Suggest an improvement, About.
 
+## New in 1.4.1
+
+- New program icon.
+- The licence check is tidied. Nothing changes for buyers.
+
 ## New in 1.4.0
 
 - One computer per licence key. Enter the key on a new computer and the
