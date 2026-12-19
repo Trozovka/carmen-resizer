@@ -15,8 +15,7 @@ split video into parts, offline, Windows, ffmpeg.
 **Open source under GPLv3 since 6 December 2026, free to use with a paid
 Pro part.** The public source code and the installer are at
 [github.com/Trozovka/simple-photo-video-resizer-releases](https://github.com/Trozovka/simple-photo-video-resizer-releases).
-The licence text is in the file [LICENSE](LICENSE). This repository is
-the private place where the program is built. Pro is bought on
+The licence text is in the file [LICENSE](LICENSE). Pro is bought on
 [captainmunar.com/carmen](https://captainmunar.com/carmen/#buy) (PayPal,
 USD 8, one payment).
 
@@ -37,6 +36,119 @@ hello@captainmunar.com. GitHub: [github.com/Trozovka](https://github.com/Trozovk
    (3) and so on.
 6. Settings is the gear at the top right: How to use, Licence, Check for
    updates, Suggest an improvement, About.
+
+## What it does
+
+Three tabs in one window: Resize Photo, Resize Video, Split Video.
+
+- **Resize Photo.** Pick one photo, or many at once. Each photo is made
+  smaller to the size in MB you typed ("Target size" is the plain size of the file).
+  With one photo you can crop: drag on the picture to mark a part, then
+  press Crop. Clear Crop brings the whole picture back. With many photos
+  there is no crop. A photo that is already under the size is copied as
+  it is, in its own format; the status line says "Already small enough:
+  copied as it is." No result is bigger than its original: if the new
+  JPEG would be bigger, the original's own bytes are kept. A cropped
+  photo is saved again (a PNG stays a PNG when that is small enough) and
+  is held under the size of its original too. The program reads JPG and
+  PNG. It does not read HEIC; the message says to save the photo as JPG
+  first. Rule: `reduce_photo` in `app/imaging.py`, tests in
+  `tests/test_photo_never_bigger.py`.
+- **Resize Video.** The same for videos: one or many, the same Crop and
+  Clear Crop. Trim cuts the length: drag the two handles under the
+  preview. The preview shows the frame at the handle while you drag.
+  Play shows the video in the preview box, picture only, no sound.
+  The size you pick under "Size (MB)" (step 4 above) is the size of the
+  new file, as Windows Explorer shows it (1 MB = 1024 x 1024 bytes). The
+  program works out the bitrate from the size and the length, gives the
+  sound less when the size is small, and steps the picture size (1080, 720, 480, 360, 240) and the pictures a second
+  (30, 15, 12) down until the picture stays readable. Picking a size
+  shows at once what the video will be, for example "3 MB: 854 x 480,
+  15 pictures a second". The file is measured after the work. If it is
+  over the size, it is done once more, lower, so the result is under the
+  size. If the video is too long for the size (under about 100 kbit/s
+  for the picture), a question says so before the work starts, with the
+  size that would work and how many parts Split Video would make. A
+  progress bar shows the real progress of ffmpeg. With many files it
+  also says which file is running.
+- **Split Video (Pro).** Cuts one video into a number of equal parts, or
+  into parts of about a size in MB. Only one of the two can be chosen at
+  a time. Every part is encoded again, so the cuts are exact.
+
+**Target that cannot be reached.** If the size you ask for is too small
+for the photo or the video, a message says why and gives the closest
+size that was reached. With many files there is one message for all.
+
+**Where the new files go.** There is no "save as" step (see step 5
+above). Files from different folders each go beside their own
+original. The parts of a second split of the same video are named
+"name (2)_part1" and so on, so the parts of one run stay together.
+
+**Clear.** The Clear button on each tab removes only the files this
+program wrote itself, in the output folder beside the open file. It
+keeps a list for that (`written_files.json` in its settings folder,
+with the size and time of each file). Other files in the folder stay.
+The question says how many files go and how many stay. On Windows the
+files go to the Recycle Bin.
+
+**Many files at once (Pro).** The size you type is used for each file on
+its own. At the end there is one summary with the result for each file.
+
+**Works offline.** No internet is needed to work on files. It is needed
+once to check a Pro key, and for the update check. Resize Video encodes
+in two passes of x264 with AAC sound (`plan_fit` and `fit_video` in
+`app/video.py`, tests in `tests/test_target_size.py`). Split Video uses
+one fast pass with a tight bitrate limit.
+
+## Free and Pro (one program)
+
+The program always opens. There is no key screen at the door.
+
+- **Free for good:** one photo or one video at a time: reduce to a size
+  in MB, crop, trim.
+- **Pro:** many photos or many videos in one go, and Split Video.
+- **Trial:** every new install has all of Pro for 30 days, counted from
+  the first start (`trial.json` in the settings folder). After that a
+  free user who picks several files gets the first one opened and a
+  short "part of Pro" note. Split shows the same note.
+
+How to unlock Pro: Settings > Licence, paste the key from the purchase
+email, press "Unlock Pro".
+
+- Keys from the captainmunar.com shop look like
+  CR-XXXXX-XXXXX-XXXXX-XXXXX. The key is checked once, online, by the
+  licence server at licence.captainmunar.com (`app/licence_server.py`).
+  The server sends back a signed licence for this computer, saved in
+  `activation.json`. Every later start checks that signature offline.
+- One computer. Move it to a new computer yourself, up to 3 times a
+  year (at least 30 days apart). On the new computer enter the key: the
+  program asks "Move it here". Or on the old computer: Settings >
+  Licence > Move to another computer. More than that: write to
+  hello@captainmunar.com with your key. (The same rules as in TrimStab,
+  PassPlan and Carmen PDF.)
+- Pro works 12 months offline. From 60 days before the end the licence
+  screen says "Pro needs to go online once in the next N days."
+- When the signed licence is 30 days old or more, the program renews it
+  quietly in the background. When online it also checks once a day, in
+  the background, that the licence is still active. It sends only the
+  licence key and a scrambled code made from this computer's ID (a
+  SHA-256 of the Windows MachineGuid, never the ID itself). Pro ends
+  only when the server clearly answers that the licence was refunded or
+  moved to another computer, and then only from the next start of the
+  program. No answer, an error or a blocked line changes nothing.
+- Lost your key? On captainmunar.com press "Send email in case you lost
+  your keys" (link in Settings > Licence).
+- Nothing the program writes into your photos and videos carries your
+  name or email.
+- Test builds only: started with the variable
+  `CARMEN_LICENCE_SERVER=sandbox` the program talks to the sandbox copy
+  of the licence server. Without it, always the live server.
+- Older keys bought on Gumroad before the shop opened still activate the
+  old way: checked once with Gumroad, up to 5 activations, refunded or
+  disputed purchases refused. Every later start checks the local record
+  only.
+- The licence code was not changed by the rename.
+- A licence problem never stops the program: it falls back to Free.
 
 ## New in 1.4.1
 
@@ -69,136 +181,9 @@ hello@captainmunar.com. GitHub: [github.com/Trozovka](https://github.com/Trozovk
   folder is left as it is.
 - A Pro key bought under the old name works as before.
 
-## What it does
-
-Three tabs in one window: Resize Photo, Resize Video, Split Video.
-
-- **Resize Photo.** Pick one photo, or many at once, with the Choose button or
-  by dragging files in from Explorer. Each photo is made smaller to the
-  size in MB you typed ("Target size" is the plain size of the file).
-  With one photo you can crop: drag on the picture to mark a part, then
-  press Crop. Clear Crop brings the whole picture back. With many photos
-  there is no crop. A photo that is already under the size is copied as
-  it is, in its own format; the status line says "Already small enough:
-  copied as it is." No result is bigger than its original: if the new
-  JPEG would be bigger, the original's own bytes are kept. A cropped
-  photo is saved again (a PNG stays a PNG when that is small enough) and
-  is held under the size of its original too. The program reads JPG and
-  PNG. It does not read HEIC; the message says to save the photo as JPG
-  first. Rule: `reduce_photo` in `app/imaging.py`, tests in
-  `tests/test_photo_never_bigger.py`.
-- **Resize Video.** The same for videos: one or many, the same Crop and
-  Clear Crop. Trim cuts the length: drag the two handles under the
-  preview. The preview shows the frame at the handle while you drag.
-  Play shows the video in the preview box, picture only, no sound.
-  "Size (MB)" offers 3, 6, 10 and 25 MB; any other number can be
-  typed. The number is the size of the new file, as Windows Explorer
-  shows it. The program works out the bitrate from the
-  size and the
-  length, gives the sound less when the size is small, and steps the
-  picture size (1080, 720, 480, 360, 240) and the pictures a second
-  (30, 15, 12) down until the picture stays readable. Picking a size
-  shows at once what the video will be, for example "3 MB: 854 x 480,
-  15 pictures a second". The file is
-  measured after the work. If it is
-  over the size, it is done once more, lower, so the result is under the
-  size. If the video is too long for the size (under about 100 kbit/s
-  for the picture), a question says so before the work starts, with the
-  size that would work and how many parts Split Video would make. A
-  progress bar shows the real progress of ffmpeg. With many files it
-  also says which file is running. The size of a saved file is given
-  as Windows Explorer shows it (1 MB = 1024 x 1024 bytes).
-- **Split Video (Pro).** Cuts one video into a number of equal parts, or
-  into parts of about a size in MB. Only one of the two can be chosen at
-  a time. Every part is encoded again, so the cuts are exact.
-- **Settings (the gear, top right).** How to use, Licence, Check for
-  updates, Suggest an improvement, About.
-
-**Target that cannot be reached.** If the size you ask for is too small
-for the photo or the video, a message says why and gives the closest
-size that was reached. With many files there is one message for all.
-
-**Where the new files go.** There is no "save as" step. Each file gets a
-folder beside its own original: `resized photo/`, `resized video/` or
-`split video/`. Files from different folders each go beside their own
-original. Nothing is overwritten: a taken name gets " (2)", " (3)" and
-so on. The parts of a second split of the same video are named
-"name (2)_part1" and so on, so the parts of one run stay together.
-
-**Clear.** The Clear button on each tab removes only the files this
-program wrote itself, in the output folder beside the open file. It
-keeps a list for that (`written_files.json` in its settings folder,
-with the size and time of each file). Other files in the folder stay.
-The question says how many files go and how many stay. On Windows the
-files go to the Recycle Bin.
-
-**Many files at once (Pro).** The size you type is used for each file on
-its own. At the end there is one summary with the result for each file.
-
-**Drag and drop.** The preview box of every tab takes files dragged from
-Windows Explorer.
-
-**Works offline.** No internet is needed to work on files. It is needed
-once to check a Pro key, and for the update check. Resize Video encodes
-in two passes of x264 with AAC sound (`plan_fit` and `fit_video` in
-`app/video.py`, tests in `tests/test_target_size.py`). Split Video uses
-one fast pass with a tight bitrate limit.
-
-## Free and Pro (one program)
-
-The program always opens. There is no key screen at the door.
-
-- **Free for good:** one photo or one video at a time: reduce to a size
-  in MB, crop, trim.
-- **Pro:** many photos or many videos in one go, and Split Video.
-- **Trial:** every new install has all of Pro for 30 days, counted from
-  the first start (`trial.json` in the settings folder). After that a
-  free user who picks several files gets the first one opened and a
-  short "part of Pro" note. Split shows the same note.
-- The rule is in `app/license.py` (`status`, `pro_allowed`) and is asked
-  through `require_pro` in `app/gui/dialogs.py`.
-
-How to unlock Pro: Settings > Licence, paste the key from the purchase
-email, press "Unlock Pro".
-
-- Keys from the captainmunar.com shop look like
-  CR-XXXXX-XXXXX-XXXXX-XXXXX. The key is checked once, online, by the
-  licence server at licence.captainmunar.com (`app/licence_server.py`).
-  The server sends back a signed licence for this computer, saved in
-  `activation.json`. Every later start checks that signature offline.
-- One computer. Move it to a new computer yourself, up to 3 times a
-  year (at least 30 days apart). On the new computer enter the key: the
-  program asks "Move it here". Or on the old computer: Settings >
-  Licence > Move to another computer. More than that: write to
-  hello@captainmunar.com with your key. (The same rules as in TrimStab,
-  PassPlan and Carmen PDF.)
-- Pro works 12 months offline. From 60 days before the end the licence
-  screen says "Pro needs to go online once in the next N days." Work is
-  never blocked.
-- When the signed licence is 30 days old or more, the program renews it
-  quietly in the background. When online it also checks once a day, in
-  the background, that the licence is still active. It sends only the
-  licence key and a scrambled code made from this computer's ID (a
-  SHA-256 of the Windows MachineGuid, never the ID itself). Pro ends
-  only when the server clearly answers that the licence was refunded or
-  moved to another computer, and then only from the next start of the
-  program. No answer, an error or a blocked line changes nothing.
-- Lost your key? On captainmunar.com press "Send email in case you lost
-  your keys" (link in Settings > Licence).
-- Nothing the program writes into your photos and videos carries your
-  name or email.
-- Test builds only: started with the variable
-  `CARMEN_LICENCE_SERVER=sandbox` the program talks to the sandbox copy
-  of the licence server. Without it, always the live server.
-- Older keys bought on Gumroad before the shop opened still activate the
-  old way: checked once with Gumroad, up to 5 activations, refunded or
-  disputed purchases refused. Every later start checks the local record
-  only.
-- Keys bought under the old name keep working. The licence code was not
-  changed by the rename.
-- A licence problem never stops the program: it falls back to Free.
-
 ## Settings folder
+
+The Free and Pro rule is in `app/license.py` (`status`, `pro_allowed`) and is asked through `require_pro` in `app/gui/dialogs.py`.
 
 `%APPDATA%\CarmenResizer` holds `activation.json` (Pro), `trial.json`,
 `written_files.json` and `debug.log`. A `settings.json` of the old
