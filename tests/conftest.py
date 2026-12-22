@@ -174,6 +174,9 @@ def isolated_licence_folder(tmp_path, monkeypatch):
     fake_dir = tmp_path / "isolated_appdata"
     fake_dir.mkdir()
     monkeypatch.setattr(license_mod, "app_data_dir", lambda: fake_dir)
+    # what an earlier test remembered about the clock does not carry over
+    monkeypatch.setattr(license_mod, "_seen", None)
+    monkeypatch.setattr(license_mod, "_clock_back", False)
 
 
 @pytest.fixture

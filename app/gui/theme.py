@@ -147,6 +147,20 @@ def linux_icon_photo(master):
         return None
 
 
+def app_icon_photo(master, size: int):
+    """The program's icon as a picture of this size (About, the new
+    version notice). None when it cannot be made."""
+    try:
+        from PIL import Image, ImageTk
+        with Image.open(icon_path()) as ico:
+            ico.size = max(ico.ico.sizes())  # the largest picture in the .ico
+            picture = ico.convert("RGBA")
+        picture = picture.resize((size, size), Image.LANCZOS)
+        return ImageTk.PhotoImage(picture, master=master)
+    except Exception:
+        return None
+
+
 def icon_path() -> Path:
     return _base_dir() / "assets" / "carmen.ico"
 

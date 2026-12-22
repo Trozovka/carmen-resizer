@@ -10,7 +10,7 @@ from tkinterdnd2 import TkinterDnD
 
 from app import license as license_mod
 from app.gui import theme
-from app.gui.dialogs import AboutDialog, HowToDialog, LicenceDialog, SuggestDialog
+from app.gui.dialogs import AboutDialog, HowToDialog, LicenceDialog, SuggestDialog, UpdateDialog
 from app.gui.photo_tab import PhotoTab
 from app.gui.reduce_tab import ReduceVideoTab
 from app.gui.split_tab import SplitVideoTab
@@ -295,13 +295,9 @@ class MainWindow(TkinterDnD.Tk):
 
     def _handle_update_result(self, result: dict, silent_if_no_update: bool):
         if result["status"] == "update_available":
-            open_page = messagebox.askyesno(
-                "New version",
-                f"A new version of {APP_NAME} is available: v{result['latest_version']}.\n\n"
-                f"Open the download page?",
-            )
-            if open_page and result["url"]:
-                webbrowser.open(result["url"])
+            url = result.get("url")
+            UpdateDialog(self, str(result.get("latest_version") or ""),
+                         lambda yes: webbrowser.open(url) if yes and url else None)
         elif result["status"] == "up_to_date" and not silent_if_no_update:
             messagebox.showinfo("Up to date", f"{APP_NAME} {APP_VERSION} is the newest version.")
         elif result["status"] == "error" and not silent_if_no_update:

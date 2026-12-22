@@ -7,6 +7,7 @@ import json
 import time
 
 import pytest
+import requests
 
 from app import licence_server as ls
 from app import license as license_mod
@@ -70,7 +71,7 @@ def test_move_it_here_sends_move_and_saves_the_token(setup):
     answers["/api/activate"] = _A(200, {"token": tok, "how": "moved", "moves_left": 1, "next_move_at": None})
     license_mod.activate(SHOP_KEY, move=True)
     assert calls[0][1]["move"] is True
-    assert set(calls[0][1]) == {"key", "mid", "platform", "product", "move"}
+    assert set(calls[0][1]) == {"key", "mid", "platform", "product", "move", "caps"}
     assert record(d)["token"] == tok
 
 
@@ -123,7 +124,7 @@ def test_move_away_frees_this_computer(setup):
 
 
 @pytest.mark.parametrize("answer", [
-    license_mod.requests.ConnectionError("down"),
+    requests.ConnectionError("down"),
     _A(409, {"error": "move_wait", "message": "The next move is possible from 2027-01-10."}),
     _A(503, {"error": "busy", "message": "The licence server is busy."}),
     TimeoutError("slow"),
@@ -250,13 +251,15 @@ def test_any_other_answer_keeps_pro(setup, status, data):
     save(d, tok)
     _check_answer(answers, status=status, data=data)
     assert license_mod.check_quietly() in ("ok", "error")
-    assert record(d) == {"license_key": SHOP_KEY, "fingerprint": license_mod.get_machine_fingerprint(), "token": tok}
+    kept = record(d)
+    kept.pop("seen", None)  # the latest time seen (the clock control) may be noted
+    assert kept == {"license_key": SHOP_KEY, "fingerprint": license_mod.get_machine_fingerprint(), "token": tok}
     assert license_mod.begin_session() is None
     assert license_mod.has_valid_local_activation() is True
 
 
 @pytest.mark.parametrize("failure", [
-    license_mod.requests.ConnectionError("down"),          # DNS, blocked port, no network
+    requests.ConnectionError("down"),          # DNS, blocked port, no network
     TimeoutError("slow"),           # the hard time limit
     ValueError("broken output"),   # a firewall page, not JSON
 ])

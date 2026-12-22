@@ -24,6 +24,7 @@ else:
     ABOUT_PARTS_TEXT = ("It uses FFmpeg, OpenCV, Pillow and other free software. Their licences are in the file "
                         "THIRD-PARTY-NOTICES in the folder of the program.")
 
+CHECK_FAILED = "The key could not be checked. Please try again."
 SUGGEST_EMAIL = "hello@captainmunar.com"
 WEBSITE_URL = "https://captainmunar.com"
 SOURCE_SHOWN = "github.com/Trozovka/simple-photo-video-resizer-releases"
@@ -167,7 +168,8 @@ class LicenceDialog(_Dialog):
         lines = license_mod.licence_lines()
         self.heading("Licence")
         self.para(license_mod.plan_line(st) + ".", bold=True, color=theme.TEXT)
-        for text in (lines.get("owner_line", ""), lines["offline_line"], lines["renew_line"], lines["notice"]):
+        for text in (lines.get("clock_line", ""), lines.get("owner_line", ""), lines["offline_line"],
+                     lines["renew_line"], lines["notice"]):
             if text:
                 self.para(text)
         row = None
@@ -221,13 +223,38 @@ class LicenceDialog(_Dialog):
         except license_mod.MoveQuestion as e:
             self.ui.post(self._ask_move, str(e))
             return
+        except license_mod.CodeNeeded:
+            # The server emails a 6-digit code to the buyer: ask for it.
+            self._code_worker(key)
+            return
         except license_mod.LicenseError as e:
             self.ui.post(self._failed, str(e))
             return
         except Exception:
-            self.ui.post(self._failed, "The key could not be checked. Please try again.")
+            self.ui.post(self._failed, CHECK_FAILED)
             return
         self.ui.post(self._done)
+
+    def _code_worker(self, key: str):
+        try:
+            to = license_mod.request_move_code(key)
+            if to is None:  # no code needed after all: a place is free
+                license_mod.activate(key)
+        except license_mod.LicenseError as e:
+            self.ui.post(self._failed, str(e))
+            return
+        except Exception:
+            self.ui.post(self._failed, CHECK_FAILED)
+            return
+        if to is None:
+            self.ui.post(self._done)
+        else:
+            self.ui.post(self._ask_code, key, to)
+
+    def _ask_code(self, key: str, to: str):
+        self.status_lbl.config(text="", fg=theme.TEXT)
+        CodeDialog(self, key, to, done=self._done,
+                   closed=lambda: self.activate_btn.config(state="normal"))
 
     def _ask_move(self, question: str):
         # Active on another computer: ask before moving it here.
@@ -283,6 +310,146 @@ class LicenceDialog(_Dialog):
             self._on_changed()
         from tkinter import messagebox
         messagebox.showinfo("Pro", "Pro is unlocked on this computer.", parent=parent)
+
+
+class CodeDialog(_Dialog):
+    """The box for the 6-digit code emailed to the buyer when the licence
+    moves to this computer. done() once the licence is here; closed()
+    when the box was closed without a move (nothing changes on the other
+    computer before the right code is sent)."""
+
+    def __init__(self, parent, key: str, to: str, done, closed):
+        super().__init__(parent, "Licence")
+        self._key, self._done_cb, self._closed_cb = key, done, closed
+        self._busy = self._stopped = False
+        self.ui = UiQueue(self)
+        self.heading(licence_server.CODE_TITLE)
+        self.text_lbl = self.para(licence_server.code_text(to, license_mod.PRO_NAME))
+        self.code_var = tk.StringVar()
+        self.entry = ttk.Entry(self.body, textvariable=self.code_var, width=14,
+                               font=("Consolas", theme.SIZE_HEADING))
+        self.entry.pack(anchor="w", pady=(0, theme.px(8)))
+        self.entry.bind("<Return>", lambda _e: self._move())
+        self.status_lbl = self.para("", color=theme.ERROR)
+        row = self.buttons()
+        self.move_btn = ttk.Button(row, text=licence_server.CODE_MOVE, style="Accent.TButton", command=self._move)
+        self.move_btn.pack(side="right")
+        self.again_btn = ttk.Button(row, text=licence_server.CODE_AGAIN, command=self._again)
+        self.again_btn.pack(side="right", padx=theme.px(8))
+        self.cancel_btn = ttk.Button(row, text="Cancel", command=self._close)
+        self.cancel_btn.pack(side="left")
+        self.bind("<Escape>", lambda _e: self._close())
+        self.protocol("WM_DELETE_WINDOW", self._close)
+        self.show()
+        self.entry.focus_set()
+
+    def _set_busy(self, on: bool):
+        self._busy = on
+        off = "disabled" if on or self._stopped else "normal"
+        for w in (self.move_btn, self.again_btn, self.entry):
+            w.config(state=off)
+        self.cancel_btn.config(state="disabled" if on else "normal")
+
+    def _say(self, text: str, error: bool = False):
+        self.status_lbl.config(text=text, fg=theme.ERROR if error else theme.TEXT)
+
+    def _move(self):
+        if self._busy or self._stopped:
+            return
+        self._set_busy(True)
+        self._say("Moving the licence...")
+        threading.Thread(target=self._worker, args=(self.code_var.get(),), daemon=True).start()
+
+    def _again(self):
+        if self._busy or self._stopped:
+            return
+        self._set_busy(True)
+        self._say("Sending the code...")
+        threading.Thread(target=self._worker, args=(None,), daemon=True).start()
+
+    def _worker(self, code):
+        """code: what was typed, or None for "Send the code again"."""
+        try:
+            if code is None:
+                to = license_mod.request_move_code(self._key)
+                if to is not None:
+                    self.ui.post(self._sent_again, to)
+                    return
+                license_mod.activate(self._key)  # no code needed after all
+            else:
+                license_mod.activate(self._key, move=True, code=code)
+        except license_mod.MoveCodeError as e:
+            self.ui.post(self._failed, str(e), e.stops, e.clear)
+            return
+        except license_mod.LicenseError as e:
+            self.ui.post(self._failed, str(e), False, False)
+            return
+        except Exception:
+            self.ui.post(self._failed, CHECK_FAILED, False, False)
+            return
+        self.ui.post(self._moved)
+
+    def _sent_again(self, to: str):
+        self.text_lbl.config(text=licence_server.code_text(to, license_mod.PRO_NAME))
+        self.code_var.set("")
+        self._set_busy(False)
+        self._say(licence_server.CODE_SENT_AGAIN)
+        self.entry.focus_set()
+
+    def _failed(self, message: str, stops: bool, clear: bool):
+        self._stopped = self._stopped or stops
+        if clear:
+            self.code_var.set("")
+        self._set_busy(False)
+        self._say(message, error=True)
+
+    def _moved(self):
+        self.destroy()
+        self._done_cb()
+
+    def _close(self):
+        if self._busy:
+            return
+        parent = self.master
+        self.destroy()
+        try:
+            parent.grab_set()  # the licence window takes the keyboard back
+        except tk.TclError:
+            pass
+        self._closed_cb()
+
+
+class UpdateDialog(_Dialog):
+    """The "new version is ready" notice, with the program's icon.
+    answered(True) for "Open the download page"."""
+
+    def __init__(self, parent, version: str, answered):
+        super().__init__(parent, "New version", width=460)
+        self._answered = answered
+        self._done = False
+        head = tk.Frame(self.body, bg=theme.SURFACE)
+        head.pack(fill="x", pady=(0, theme.px(10)))
+        self._icon_img = theme.app_icon_photo(self, theme.px(48))
+        if self._icon_img is not None:
+            self.icon_lbl = tk.Label(head, image=self._icon_img, bg=theme.SURFACE, bd=0)
+            self.icon_lbl.pack(side="left", padx=(0, theme.px(14)))
+        tk.Label(head, text="A new version is ready", bg=theme.SURFACE, fg=theme.TEXT,
+                 font=theme.font(theme.SIZE_HEADING, bold=True)).pack(side="left")
+        self.para(f"{APP_NAME} {version} is ready. Open the download page?")
+        row = self.buttons()
+        ttk.Button(row, text="Open the download page", style="Accent.TButton",
+                   command=lambda: self._answer(True)).pack(side="right")
+        ttk.Button(row, text="Later", command=lambda: self._answer(False)).pack(side="right", padx=theme.px(8))
+        self.bind("<Escape>", lambda _e: self._answer(False))
+        self.protocol("WM_DELETE_WINDOW", lambda: self._answer(False))
+        self.show()
+
+    def _answer(self, yes: bool):
+        if self._done:
+            return
+        self._done = True
+        self.destroy()
+        self._answered(yes)
 
 
 class QuestionDialog(_Dialog):
@@ -352,16 +519,24 @@ class AboutDialog(_Dialog):
     def __init__(self, parent):
         super().__init__(parent, f"About {APP_NAME}")
         logo = theme.logo_image("light", theme.px(theme.LOGO_HEIGHT), theme.SURFACE)
+        head = tk.Frame(self.body, bg=theme.SURFACE)
+        head.pack(fill="x", pady=(0, theme.px(10)))
+        # The program's own icon, beside the name.
+        self._icon_img = theme.app_icon_photo(self, theme.px(48))
+        if self._icon_img is not None:
+            self.icon_lbl = tk.Label(head, image=self._icon_img, bg=theme.SURFACE, bd=0)
+            self.icon_lbl.pack(side="left", padx=(0, theme.px(14)))
         if logo is None:
-            self.heading(APP_NAME)
+            tk.Label(head, text=APP_NAME, bg=theme.SURFACE, fg=theme.TEXT,
+                     font=theme.font(theme.SIZE_HEADING, bold=True)).pack(side="left")
         else:
             from PIL import ImageTk
             # The picture has an empty edge on its left; cut here so the C
             # stands in line with the text below it.
             logo = logo.crop((int(logo.height * 0.145), 0, logo.width, logo.height))
             self._logo_img = ImageTk.PhotoImage(logo)
-            self.logo_lbl = tk.Label(self.body, image=self._logo_img, bg=theme.SURFACE, bd=0)
-            self.logo_lbl.pack(anchor="w", pady=(0, theme.px(10)))
+            self.logo_lbl = tk.Label(head, image=self._logo_img, bg=theme.SURFACE, bd=0)
+            self.logo_lbl.pack(side="left")
         self.para(f"Version {APP_VERSION}")
         self.para("Make photos and videos smaller, so they are easy to send. "
                   "It works on your own computer. No account. Nothing is uploaded.")

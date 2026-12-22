@@ -7,12 +7,13 @@ import time
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 from app import licence_server as ls
 from app import license as license_mod
 
 SHOP_KEY = "CR-ABCDE-FGH12-34567-89XYZ"
-GUMROAD_KEY = "ABCD1234-EF567890-12345678-9ABCDEF0"
+OLD_SHOP_KEY = "ABCD1234-EF567890-12345678-9ABCDEF0"  # the old shop's key form, made up
 SEED = hashlib.sha256(b"carmen resizer test key, not a real one").digest()
 
 
@@ -91,20 +92,18 @@ def test_shop_key_shape():
     assert ls.looks_like_shop_key(SHOP_KEY, "CR")
     assert ls.looks_like_shop_key(SHOP_KEY.lower(), "CR")
     assert not ls.looks_like_shop_key("CP-ABCDE-FGH12-34567-89XYZ", "CR")
-    assert not ls.looks_like_shop_key(GUMROAD_KEY, "CR")
+    assert not ls.looks_like_shop_key(OLD_SHOP_KEY, "CR")
 
 
 def test_shop_key_activates_through_the_server_and_saves_the_token(setup, monkeypatch):
     d, calls, answers = setup
     token = make_token()
     answers["/api/activate"] = (200, {"token": token})
-    monkeypatch.setattr(license_mod, "verify_license_online",
-                        lambda k: pytest.fail("a shop key went to Gumroad"))
     license_mod.activate(SHOP_KEY)
     path, body = calls[0]
     assert path == "/api/activate"
     assert body == {"key": SHOP_KEY, "mid": license_mod.get_machine_fingerprint(),
-                    "platform": "windows", "product": "carmenresizer"}
+                    "platform": "windows", "product": "carmenresizer", "caps": ["movecode"]}
     assert len(body["mid"]) == 64
     rec = _record(d)
     assert rec["token"] == token and rec["license_key"] == SHOP_KEY
@@ -128,13 +127,12 @@ def test_no_network_keeps_the_plain_wording(setup):
     with pytest.raises(license_mod.LicenseError) as e:
         license_mod.activate(SHOP_KEY)
     assert "internet connection" in str(e.value)
-    assert "Gumroad" not in str(e.value)
 
 
 def test_shop_call_has_the_hard_time_limit(monkeypatch):
     import threading
     release = threading.Event()
-    monkeypatch.setattr(license_mod.requests, "post", lambda *a, **k: release.wait(30))
+    monkeypatch.setattr(requests, "post", lambda *a, **k: release.wait(30))
     monkeypatch.setattr(license_mod, "NET_HARD_TIMEOUT_S", 0.3)
     started = time.monotonic()
     with pytest.raises(TimeoutError):
@@ -146,7 +144,7 @@ def test_shop_call_has_the_hard_time_limit(monkeypatch):
 def test_shop_call_sends_json_to_the_licence_server():
     resp = MagicMock(status_code=200)
     resp.json.return_value = {"token": "x"}
-    with patch.object(license_mod.requests, "post", return_value=resp) as post:
+    with patch.object(requests, "post", return_value=resp) as post:
         assert license_mod._shop_call("/api/activate", {"key": "k"}) == (200, {"token": "x"})
     assert post.call_args.args[0] == "https://licence.captainmunar.com/api/activate"
     assert post.call_args.kwargs["json"] == {"key": "k"}
@@ -173,25 +171,6 @@ def test_local_check_needs_a_good_token(setup):
         assert license_mod.status()["plan"] != "pro"
 
 
-def test_older_gumroad_record_without_token_still_counts(setup):
-    d, _, _ = setup
-    (d / license_mod.ACTIVATION_FILENAME).write_text(json.dumps(
-        {"license_key": GUMROAD_KEY, "fingerprint": license_mod.get_machine_fingerprint()}))
-    assert license_mod.has_valid_local_activation() is True
-
-
-def test_gumroad_key_still_activates_the_old_way(setup):
-    d, calls, _ = setup
-    resp = MagicMock()
-    resp.json.return_value = {"success": True, "uses": 1}
-    with patch.object(license_mod.requests, "post", return_value=resp) as post:
-        license_mod.activate(GUMROAD_KEY)
-    assert post.call_args.args[0] == license_mod.GUMROAD_VERIFY_URL
-    assert calls == []
-    assert "token" not in _record(d)
-    assert license_mod.has_valid_local_activation() is True
-
-
 def test_fresh_token_is_not_renewed(setup):
     d, calls, _ = setup
     _save(d, make_token())
@@ -199,10 +178,10 @@ def test_fresh_token_is_not_renewed(setup):
     assert calls == []
 
 
-def test_gumroad_record_is_never_renewed(setup):
+def test_a_record_without_a_server_licence_is_never_renewed(setup):
     d, calls, _ = setup
     (d / license_mod.ACTIVATION_FILENAME).write_text(json.dumps(
-        {"license_key": GUMROAD_KEY, "fingerprint": license_mod.get_machine_fingerprint()}))
+        {"license_key": OLD_SHOP_KEY, "fingerprint": license_mod.get_machine_fingerprint()}))
     assert license_mod.renew_quietly() == "none"
     assert calls == []
 
@@ -235,7 +214,7 @@ def test_refunded_or_released_licence_switches_pro_off(setup, code, data):
     assert license_mod.status()["plan"] != "pro"
 
 
-@pytest.mark.parametrize("answer", [TimeoutError("x"), license_mod.requests.ConnectionError("x"),
+@pytest.mark.parametrize("answer", [TimeoutError("x"), requests.ConnectionError("x"),
                                     (500, {})])
 def test_no_answer_changes_nothing(setup, answer):
     d, _, answers = setup
