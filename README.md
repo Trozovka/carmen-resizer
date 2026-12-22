@@ -5,16 +5,19 @@ size you ask for in MB. It also crops, trims and splits videos. It works
 on your own computer. Nothing is uploaded, there is no account and no
 adware.
 
-Carmen Resizer is part of Carmen Office. Until version 1.2.0 it was
-called Simple Photo & Video Resizer.
+Carmen Resizer is one of the Carmen Tools, the programs for land and
+office on [captainmunar.com/carmen](https://captainmunar.com/carmen/).
+Earlier versions had another name.
 
 Keywords: photo resizer, video resizer, reduce video size, compress
 video to a size in MB, shrink photos for WhatsApp, crop video, trim video,
 split video into parts, offline, Windows, ffmpeg.
 
-**Open source under GPLv3 since 6 December 2026, free to use with a paid
-Pro part.** The public source code and the installer are at
-[github.com/Trozovka/simple-photo-video-resizer-releases](https://github.com/Trozovka/simple-photo-video-resizer-releases).
+**Open source under GPLv3, free to use with a paid Pro part.** The
+source code is in this repository,
+[github.com/Trozovka/carmen-resizer](https://github.com/Trozovka/carmen-resizer).
+The installer is under
+[Releases](https://github.com/Trozovka/carmen-resizer/releases/latest).
 The licence text is in the file [LICENSE](LICENSE). Pro is bought on
 [captainmunar.com/carmen](https://captainmunar.com/carmen/#buy) (PayPal,
 USD 8, one payment).
@@ -52,8 +55,7 @@ Three tabs in one window: Resize Photo, Resize Video, Split Video.
   photo is saved again (a PNG stays a PNG when that is small enough) and
   is held under the size of its original too. The program reads JPG and
   PNG. It does not read HEIC; the message says to save the photo as JPG
-  first. Rule: `reduce_photo` in `app/imaging.py`, tests in
-  `tests/test_photo_never_bigger.py`.
+  first.
 - **Resize Video.** The same for videos: one or many, the same Crop and
   Clear Crop. Trim cuts the length: drag the two handles under the
   preview. The preview shows the frame at the handle while you drag.
@@ -86,8 +88,7 @@ original. The parts of a second split of the same video are named
 
 **Clear.** The Clear button on each tab removes only the files this
 program wrote itself, in the output folder beside the open file. It
-keeps a list for that (`written_files.json` in its settings folder,
-with the size and time of each file). Other files in the folder stay.
+keeps a list of them for that. Other files in the folder stay.
 The question says how many files go and how many stay. On Windows the
 files go to the Recycle Bin.
 
@@ -95,10 +96,7 @@ files go to the Recycle Bin.
 its own. At the end there is one summary with the result for each file.
 
 **Works offline.** No internet is needed to work on files. It is needed
-once to check a Pro key, and for the update check. Resize Video encodes
-in two passes of x264 with AAC sound (`plan_fit` and `fit_video` in
-`app/video.py`, tests in `tests/test_target_size.py`). Split Video uses
-one fast pass with a tight bitrate limit.
+once to check a Pro key, and for the update check.
 
 ## Free and Pro (one program)
 
@@ -108,7 +106,7 @@ The program always opens. There is no key screen at the door.
   in MB, crop, trim.
 - **Pro:** many photos or many videos in one go, and Split Video.
 - **Trial:** every new install has all of Pro for 30 days, counted from
-  the first start (`trial.json` in the settings folder). After that a
+  the first start. After that a
   free user who picks several files gets the first one opened and a
   short "part of Pro" note. Split shows the same note.
 
@@ -117,9 +115,9 @@ email, press "Unlock Pro".
 
 - Keys from the captainmunar.com shop look like
   CR-XXXXX-XXXXX-XXXXX-XXXXX. The key is checked once, online, by the
-  licence server at licence.captainmunar.com (`app/licence_server.py`).
-  The server sends back a signed licence for this computer, saved in
-  `activation.json`. Every later start checks that signature offline.
+  licence server at licence.captainmunar.com. The server sends back a
+  signed licence for this computer. Every later start checks that
+  signature offline.
 - One computer. Move it to a new computer yourself, up to 3 times a
   year (at least 30 days apart). On the new computer enter the key: the
   program asks "Move it here". Or on the old computer: Settings >
@@ -140,14 +138,7 @@ email, press "Unlock Pro".
   your keys" (link in Settings > Licence).
 - Nothing the program writes into your photos and videos carries your
   name or email.
-- Test builds only: started with the variable
-  `CARMEN_LICENCE_SERVER=sandbox` the program talks to the sandbox copy
-  of the licence server. Without it, always the live server.
-- Older keys bought on Gumroad before the shop opened still activate the
-  old way: checked once with Gumroad, up to 5 activations, refunded or
-  disputed purchases refused. Every later start checks the local record
-  only.
-- The licence code was not changed by the rename.
+- A Pro key bought for an earlier version works as before.
 - A licence problem never stops the program: it falls back to Free.
 
 ## New in 1.4.1
@@ -179,26 +170,50 @@ email, press "Unlock Pro".
   old shortcuts. The Pro licence, the trial date and the settings are
   copied once from the old settings folder to the new one. The old
   folder is left as it is.
-- A Pro key bought under the old name works as before.
 
-## Settings folder
+## For developers
 
-The Free and Pro rule is in `app/license.py` (`status`, `pro_allowed`) and is asked through `require_pro` in `app/gui/dialogs.py`.
+The sections below are for whoever builds or changes the code.
+
+### Where the rules are in the code
+
+- Photo size: `reduce_photo` in `app/imaging.py`, tests in
+  `tests/test_photo_never_bigger.py`.
+- Video size: Resize Video encodes in two passes of x264 with AAC sound
+  (`plan_fit` and `fit_video` in `app/video.py`, tests in
+  `tests/test_target_size.py`). Split Video uses one fast pass with a
+  tight bitrate limit.
+- Free and Pro: `status` and `pro_allowed` in `app/license.py`, asked
+  through `require_pro` in `app/gui/dialogs.py`.
+- Licence server: `app/licence_server.py`. The signed licence is saved
+  in `activation.json`. The trial start is in `trial.json`.
+- Test builds only: started with the variable
+  `CARMEN_LICENCE_SERVER=sandbox` the program talks to the sandbox copy
+  of the licence server. Without it, always the live server.
+
+### Settings folder
 
 `%APPDATA%\CarmenResizer` holds `activation.json` (Pro), `trial.json`,
-`written_files.json` and `debug.log`. A `settings.json` of the old
-program is copied too and kept, but version 1.3.0 has no saved choices.
+`written_files.json` (the files the program wrote, with the size and
+time of each, for Clear) and `debug.log`. A `settings.json` of an older
+version is copied too and kept, but the program has had no saved
+choices since version 1.3.0.
 
-On the first start, the files of the old folder
-`%APPDATA%\SimplePhotoVideoResizer` are copied into the new one
-(`carry_over_old_settings` in `app/license.py`). This is done once; the
-file `carried-over.json` marks it. A file already in the new folder is
-never replaced. The old folder is only read and stays where it is.
+On the first start, the files of the older version's folder are copied
+into the new one (`carry_over_old_settings` in `app/license.py`):
+
+```
+%APPDATA%\SimplePhotoVideoResizer
+```
+
+This is done once; the file `carried-over.json` marks it. A file already
+in the new folder is never replaced. The old folder is only read and
+stays where it is.
 
 `debug.log` lists every ffmpeg command the program ran (Reduce and
 Split) with the real bitrate values, to check what a target size gave.
 
-## How the update check works
+### How the update check works
 
 `app/version.py` holds `APP_NAME` and `APP_VERSION`. The program looks
 for a newer version:
@@ -208,14 +223,14 @@ for a newer version:
 
 `app/update_check.py` reads `versions.json` of the small
 public repo [Trozovka/app-versions](https://github.com/Trozovka/app-versions).
-It reads the entry `"carmen-resizer"`. If that entry is not there yet,
-it reads the old entry `"simple-photo-video-resizer"`.
+It reads the entry `"carmen-resizer"`. If that entry is not there, it
+reads the entry of the older versions.
 
 **On each release:** raise `APP_VERSION` here (also in
 `version_info.txt` and `installer.iss`) and update the entry in
 `app-versions`. This is done by hand.
 
-## Building the installer
+### Building the installer
 
 A Windows `.exe` cannot be built on Linux or WSL. Build on Windows with
 Python 3.12, with `ffmpeg.exe` and `ffprobe.exe` in the project folder:
@@ -243,7 +258,7 @@ written in the workflow).
   makes the installer an update, not a second copy. `[InstallDelete]`
   removes the old program file and the old shortcuts.
 
-## Local development (Linux/WSL)
+### Local development (Linux/WSL)
 
 ```bash
 python3 -m venv venv
@@ -262,7 +277,7 @@ The tests never touch your real settings: `tests/conftest.py` points
 the settings base (APPDATA, XDG_CONFIG_HOME) at a throw-away folder
 before the program is loaded, and each test gets its own folder.
 
-## Threads (for whoever changes the code)
+### Threads
 
 Tkinter is touched from the window's own thread only. Slow work (opening
 a photo, ffprobe, ffmpeg frame grabs, saving, encoding, playing) runs on
@@ -274,7 +289,7 @@ Play uses OpenCV to show frames (picture only). OpenCV does not turn
 phone videos the right way up by itself, so the frames are turned with
 the rotation value that the still preview already uses.
 
-## Look and logo
+### Look and logo
 
 All colours, font sizes, the drawn gear and the Pro pill are in
 `app/gui/theme.py`. There is one look. The colours and the 52 px top bar
