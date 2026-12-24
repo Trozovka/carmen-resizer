@@ -355,6 +355,54 @@ def test_server_is_live_unless_the_sandbox_switch_is_set(monkeypatch):
     monkeypatch.setenv(ls.SERVER_SWITCH, "https://somewhere.example")
     assert ls.server_url() == "https://licence.captainmunar.com"
 
+def test_the_packed_program_never_uses_the_sandbox(monkeypatch):
+    """The program the installer puts on a computer (packed by
+    PyInstaller: sys.frozen is set) always talks to the live server."""
+    import sys
+    monkeypatch.setenv(ls.SERVER_SWITCH, "sandbox")
+    assert ls.server_url() == ls.SANDBOX_URL  # a run from the source
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert ls.server_url() == "https://licence.captainmunar.com"
+    for value in ("SANDBOX", " sandbox ", ls.SANDBOX_URL, "1"):
+        monkeypatch.setenv(ls.SERVER_SWITCH, value)
+        assert ls.server_url() == "https://licence.captainmunar.com"
+
+
+def test_the_packed_program_ignores_the_picture_switches(monkeypatch, tmp_path):
+    """CARMEN_RESIZER_SHOTS with CARMEN_RESIZER_PLAN=pro (the author's
+    screen pictures) is for a run from the source. In the packed program
+    the switches do nothing: no walk through the screens, no plan put in."""
+    import sys
+    from app.gui import dev_show
+
+    class App:
+        def __getattr__(self, name):
+            raise AssertionError(f"the window was touched: {name}")
+
+    for name in ("SHOW", "SHOTS", "JOB", "PLAN"):
+        monkeypatch.delenv(f"CARMEN_RESIZER_{name}", raising=False)
+    assert dev_show.wanted() is False
+    monkeypatch.setenv("CARMEN_RESIZER_SHOTS", str(tmp_path / "pictures"))
+    monkeypatch.setenv("CARMEN_RESIZER_PLAN", "pro")
+    monkeypatch.setenv("CARMEN_RESIZER_SHOW", "licence")
+    monkeypatch.setenv("CARMEN_RESIZER_JOB", "a.mp4|5")
+    assert dev_show.wanted() is True  # a run from the source
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    status = license_mod.status
+    assert dev_show.wanted() is False
+    dev_show.start(App())
+    assert license_mod.status is status
+    assert not (tmp_path / "pictures").exists()
+    (license_mod.app_data_dir() / license_mod.TRIAL_FILENAME).write_text(json.dumps({"started": 1.0}))
+    assert license_mod.status()["plan"] == "free"
+
+
+def test_the_start_of_the_program_asks_dev_show_before_using_it():
+    import inspect
+    from app.gui import main
+    source = inspect.getsource(main.launch_main_window)
+    assert "dev_show.wanted()" in source and "os.environ" not in source
+
 
 def test_lost_key_door_and_wording():
     assert ls.LOST_KEY_URL == "https://captainmunar.com/trimstab/thanks.html"

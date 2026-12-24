@@ -43,6 +43,11 @@ OWNER_CODE_LINE = ("This computer was unlocked with an owner code. "
                    "Enter a licence key before {date} to keep Pro.")
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July",
            "August", "September", "October", "November", "December")
+# The one fixed last day for every record without a signed licence from
+# the server (an old owner code, a key of the old shop): up to and
+# including this day such a record can give Pro, never after it,
+# whatever date the record file holds.
+OLD_RECORD_LAST_DAY = (2027, 3, 31)  # year, month, day
 
 APP_DATA_FOLDER_NAME = "CarmenResizer"
 # The folder of versions up to 1.2.0 (Simple Photo & Video Resizer). Its
@@ -62,6 +67,11 @@ CARRY_OVER_MARK = "carried-over.json"
 # gets all of Pro for TRIAL_DAYS, counted from the first start.
 TRIAL_DAYS = 30
 TRIAL_FILENAME = "trial.json"
+# The trial start date is kept twice: in TRIAL_FILENAME in the settings
+# folder, and in a second small file in a folder of its own beside it.
+# Deleting one of them does not start a new trial (see trial_days_left).
+TRIAL_COPY_FOLDER_SUFFIX = "-first-start"
+TRIAL_COPY_FILENAME = "first-start.json"
 BUY_URL = "https://captainmunar.com/carmen/#buy"
 PRO_PRICE_TEXT = "USD 8, one payment"
 
@@ -382,16 +392,26 @@ def is_owner_code_record(record: dict | None) -> bool:
     return not licence_server.looks_like_shop_key(key, SHOP_KEY_PREFIX)
 
 
+def old_record_end() -> float:
+    """The first moment after OLD_RECORD_LAST_DAY (this computer's time)."""
+    year, month, day = OLD_RECORD_LAST_DAY
+    return time.mktime((year, month, day + 1, 0, 0, 0, 0, 0, -1))
+
+
 def owner_code_until(record: dict, now: float | None = None) -> float:
     """When an owner-code record stops giving Pro: OWNER_CODE_GRACE_DAYS
-    after the first time this version saw it. That date is written into
-    the record the first time."""
+    after the first time this version saw it, and never later than
+    OLD_RECORD_LAST_DAY. The first date is written into the record the
+    first time; a date in the record that is later than the last day
+    (typed in by hand) counts as the last day."""
     now = time.time() if now is None else now
-    try:
-        return float(record["owner_code_until"])
-    except (KeyError, TypeError, ValueError):
-        pass
-    until = now + OWNER_CODE_GRACE_DAYS * 86400
+    last = old_record_end()
+    saved = _number(record.get("owner_code_until"))
+    if saved is not None:
+        return min(saved, last)
+    until = min(now + OWNER_CODE_GRACE_DAYS * 86400, last)
+    if until <= now:
+        return until  # the last day has passed: nothing to write
     try:
         f = _activation_file()
         tmp = f.with_name(f.name + ".saving")
@@ -418,17 +438,13 @@ def has_valid_local_activation(now: float | None = None) -> bool:
     record = _load_activation()
     if not record:
         return False
-    if record.get("token"):
+    if record.get("token") or licence_server.looks_like_shop_key(record.get("license_key", ""), SHOP_KEY_PREFIX):
         if _clock_back:
             return False  # paused for this start (see check_clock)
         return _token_payload(record.get("token"), now) is not None
     if record.get("fingerprint") != get_machine_fingerprint():
         return False
-    if is_owner_code_record(record):
-        return now < owner_code_until(record, now)
-    # A shop key without its token: the fingerprint decides, as before
-    # in this program.
-    return True
+    return now < owner_code_until(record, now)
 
 
 def _run_with_deadline(fn):
@@ -792,24 +808,73 @@ def _trial_file() -> Path:
     return app_data_dir() / TRIAL_FILENAME
 
 
+def _trial_copy_file() -> Path:
+    """The second copy of the trial start date: beside the settings
+    folder, not inside it."""
+    d = app_data_dir()
+    return d.parent / (d.name + TRIAL_COPY_FOLDER_SUFFIX) / TRIAL_COPY_FILENAME
+
+
+def _trial_copy_check(started: float) -> str:
+    """Ties the second copy to this program on this computer."""
+    text = f"{APP_DATA_FOLDER_NAME}:{get_machine_fingerprint()}:{started!r}"
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
+
+
+def _read_trial_start(f: Path, second_copy: bool = False) -> float | None:
+    """The start date in one of the two files; None when the file is not
+    there. Raises ValueError for a file that cannot be read, and for a
+    second copy whose date was changed or that is from another computer."""
+    if not f.is_file():
+        return None
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+        started = float(data["started"])
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise ValueError("trial file not readable") from e
+    if started != started or abs(started) == float("inf"):
+        raise ValueError("trial start is not a date")
+    if second_copy and data.get("check") != _trial_copy_check(started):
+        raise ValueError("second copy does not belong here")
+    return started
+
+
+def _write_trial_copy(started: float) -> None:
+    """Never raises: a second copy that cannot be written costs nothing."""
+    try:
+        f = _trial_copy_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"started": started, "check": _trial_copy_check(started)}),
+                     encoding="utf-8")
+    except OSError:
+        pass
+
+
 def trial_days_left(now: float | None = None) -> int:
     """Days of the free Pro trial still left on this computer. The first
-    call writes the start date. A file that cannot be read or written
-    counts as a trial that is over: the free tools still work."""
+    call writes the start date, in two places. When one of the two is
+    missing it is written again from the other; when they differ, the
+    earlier date counts and both are set to it. A file that cannot be
+    read, or a first start date that cannot be written, counts as a
+    trial that is over: the free tools still work. Nothing here calls
+    the licence server."""
     now = time.time() if now is None else now
-    f = _trial_file()
-    started = None
-    if f.is_file():
+    main = _trial_file()
+    try:
+        first = _read_trial_start(main)
+        second = _read_trial_start(_trial_copy_file(), second_copy=True)
+    except ValueError:
+        return 0
+    known = [t for t in (first, second) if t is not None]
+    started = min(known) if known else now
+    if first != started:
         try:
-            started = float(json.loads(f.read_text(encoding="utf-8"))["started"])
-        except (OSError, ValueError, KeyError, TypeError):
-            return 0
-    if started is None:
-        try:
-            f.write_text(json.dumps({"started": now}), encoding="utf-8")
+            main.write_text(json.dumps({"started": started}), encoding="utf-8")
         except OSError:
-            return 0
-        started = now
+            if not known:
+                return 0
+    if second != started:
+        _write_trial_copy(started)
     if started > now:  # clock was set back
         return 0
     used_days = int((now - started) // 86400)

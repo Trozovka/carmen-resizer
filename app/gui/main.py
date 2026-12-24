@@ -325,7 +325,8 @@ def launch_main_window():
     # Renewal (30 days old or more) and the silent daily check run in the
     # background. They never hold the window, saving, or raise.
     license_mod.start_quiet_renewal()
-    if any(os.environ.get(f"CARMEN_RESIZER_{name}") for name in ("SHOW", "SHOTS", "JOB")):
-        from app.gui import dev_show
+    # The author's screen-picture switches: a run from the source only.
+    from app.gui import dev_show
+    if dev_show.wanted():
         dev_show.start(app)
     app.mainloop()

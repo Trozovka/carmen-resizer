@@ -20,15 +20,15 @@ REPO = Path(__file__).resolve().parent.parent
 
 def test_name_and_version():
     assert APP_NAME == "Carmen Resizer"
-    assert APP_VERSION == "1.5.0"
+    assert APP_VERSION == "1.5.1"
 
 
 def test_version_is_the_same_everywhere_it_is_written():
     info = (REPO / "version_info.txt").read_text(encoding="utf-8")
-    assert "filevers=(1, 5, 0, 0)" in info and "prodvers=(1, 5, 0, 0)" in info
-    assert info.count("u'1.5.0.0'") == 2
+    assert "filevers=(1, 5, 1, 0)" in info and "prodvers=(1, 5, 1, 0)" in info
+    assert info.count("u'1.5.1.0'") == 2
     iss = (REPO / "installer.iss").read_text(encoding="utf-8")
-    assert "AppVersion=1.5.0" in iss and "VersionInfoVersion=1.5.0" in iss
+    assert "AppVersion=1.5.1" in iss and "VersionInfoVersion=1.5.1" in iss
     settings_lines = "\n".join(ln for ln in iss.splitlines() if not ln.startswith(";"))
     assert "1.2.0" not in info and "1.2.0" not in settings_lines
 
@@ -53,12 +53,13 @@ def test_installer_keeps_its_id_and_takes_the_new_names():
 
 def test_no_old_name_in_text_a_user_can_see():
     """Every text in the app's code, the file details and the notices.
-    The old name may stand only where the old folder, the old update key
-    and the source address are named."""
+    The old name may stand only where the old folder and the old update
+    key are named. About shows the source under its present address."""
+    from app.gui import dialogs
+    assert dialogs.SOURCE_SHOWN == "github.com/Trozovka/carmen-resizer"
+    assert dialogs.SOURCE_URL == "https://" + dialogs.SOURCE_SHOWN
     allowed = ('OLD_APP_DATA_FOLDER_NAME = "SimplePhotoVideoResizer"',
-               'OLD_MANIFEST_KEY = "simple-photo-video-resizer"',
-               'SOURCE_SHOWN = "github.com/Trozovka/simple-photo-video-resizer-releases"',
-               'SOURCE_URL = "https://github.com/Trozovka/simple-photo-video-resizer-releases"')
+               'OLD_MANIFEST_KEY = "simple-photo-video-resizer"')
     files = list((REPO / "app").rglob("*.py")) + [REPO / "main.py", REPO / "version_info.txt",
                                                   REPO / "THIRD-PARTY-NOTICES.md"]
     for f in files:
@@ -323,16 +324,16 @@ def test_about_shows_the_light_logo_and_the_new_name(main_window, monkeypatch):
     assert d.title() == "About Carmen Resizer"
     assert d.logo_lbl.cget("image")
     texts = [w.cget("text") for w in d.body.winfo_children() if w.winfo_class() == "Label"]
-    assert "Version 1.5.0" in texts
+    assert "Version 1.5.1" in texts
     assert not [t for t in texts if "Simple" in t or "Kantan" in t]
     assert "Open source, GPLv3." in texts
     opened = []
     monkeypatch.setattr(dialogs.webbrowser, "open", opened.append)
-    assert d.source_link.cget("text") == "github.com/Trozovka/simple-photo-video-resizer-releases"
+    assert d.source_link.cget("text") == "github.com/Trozovka/carmen-resizer"
     d.update()
     d.source_link.event_generate("<Button-1>")
     d.update()
-    assert opened == ["https://github.com/Trozovka/simple-photo-video-resizer-releases"]
+    assert opened == ["https://github.com/Trozovka/carmen-resizer"]
     d.destroy()
 
 

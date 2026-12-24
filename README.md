@@ -148,6 +148,13 @@ email, press "Unlock Pro".
 - A Pro key bought for an earlier version works as before.
 - A licence problem never stops the program: it falls back to Free.
 
+## New in 1.5.1
+
+- Pro from the old shop works until 31 March 2027; for a key from the
+  new shop, write to hello@captainmunar.com.
+- The free trial keeps its start date safely. A key bought in the shop
+  works as before.
+
 ## New in 1.5.0
 
 - Pro can move to a new computer when the old one is lost: the program

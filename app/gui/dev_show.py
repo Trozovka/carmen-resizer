@@ -1,4 +1,6 @@
-"""For the author's own screen pictures only. Not used in normal running.
+"""For the author's own screen pictures only. Not used in normal running,
+and only in a run from the source: the packed program (the one the
+installer puts on a computer) never looks at these variables.
 
 CARMEN_RESIZER_SHOW=<screen>
     Opens the app straight on one screen: photo / reduce / split / menu /
@@ -22,11 +24,22 @@ CARMEN_RESIZER_JOB=<video file>|<MB>
 """
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 
+def wanted() -> bool:
+    """True when one of the switches is set, in a run from the source.
+    Always False in the packed program (PyInstaller sets sys.frozen)."""
+    if getattr(sys, "frozen", False):
+        return False
+    return any(os.environ.get(f"CARMEN_RESIZER_{name}") for name in ("SHOW", "SHOTS", "JOB"))
+
+
 def start(app) -> None:
+    if not wanted():
+        return
     shots = os.environ.get("CARMEN_RESIZER_SHOTS", "").strip()
     if shots:
         _Shots(app, Path(shots)).run()

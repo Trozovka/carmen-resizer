@@ -171,6 +171,38 @@ def test_local_check_needs_a_good_token(setup):
         assert license_mod.status()["plan"] != "pro"
 
 
+def test_a_record_made_by_hand_gives_no_pro(setup):
+    """A shop key of the right shape with this computer's own code, and
+    no signed licence from the server: no Pro, now or later, and the
+    program never calls the server for it."""
+    d, calls, _ = setup
+    fp = license_mod.get_machine_fingerprint()
+    f = d / license_mod.ACTIVATION_FILENAME
+    (d / license_mod.TRIAL_FILENAME).write_text(json.dumps({"started": time.time() - 400 * 86400}))
+    for record in ({"license_key": SHOP_KEY, "fingerprint": fp},
+                   {"license_key": SHOP_KEY, "fingerprint": fp, "token": ""},
+                   {"license_key": SHOP_KEY, "fingerprint": fp, "token": None},
+                   {"license_key": SHOP_KEY, "fingerprint": fp, "token": "made.up"},
+                   {"license_key": SHOP_KEY.lower(), "fingerprint": fp},
+                   {"license_key": SHOP_KEY, "fingerprint": fp, "owner_code_until": time.time() + 9e8}):
+        f.write_text(json.dumps(record))
+        assert license_mod.has_valid_local_activation() is False, record
+        assert license_mod.status() == {"plan": "free", "trial_days_left": 0}, record
+        assert license_mod.pro_allowed() is False, record
+        assert license_mod.licence_lines()["owner_line"] == "", record
+        if not record.get("token"):
+            assert license_mod.renew_quietly() == "none" and license_mod.check_quietly() == "none"
+    assert calls == []
+
+
+def test_a_signed_licence_still_gives_pro_as_before(setup):
+    d, _, _ = setup
+    _save(d, make_token())
+    before = (d / license_mod.ACTIVATION_FILENAME).read_bytes()
+    assert license_mod.status(time.time() + 300 * 86400)["plan"] == "pro"
+    assert (d / license_mod.ACTIVATION_FILENAME).read_bytes() == before
+
+
 def test_fresh_token_is_not_renewed(setup):
     d, calls, _ = setup
     _save(d, make_token())

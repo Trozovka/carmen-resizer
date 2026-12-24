@@ -27,8 +27,8 @@ else:
 CHECK_FAILED = "The key could not be checked. Please try again."
 SUGGEST_EMAIL = "hello@captainmunar.com"
 WEBSITE_URL = "https://captainmunar.com"
-SOURCE_SHOWN = "github.com/Trozovka/simple-photo-video-resizer-releases"
-SOURCE_URL = "https://github.com/Trozovka/simple-photo-video-resizer-releases"
+SOURCE_SHOWN = "github.com/Trozovka/carmen-resizer"
+SOURCE_URL = "https://github.com/Trozovka/carmen-resizer"
 
 FREE_TEXT = "Free for good: make one photo or one video smaller at a time, with crop and trim."
 PRO_TEXT = "Pro adds: many photos or videos in one go, and Split Video (cut one video into parts)."
