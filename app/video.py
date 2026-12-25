@@ -22,6 +22,7 @@ import subprocess
 import tempfile
 import threading
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app.debug_log import get_logger
@@ -45,6 +46,16 @@ class VideoProcessingError(Exception):
     """Raised when an ffmpeg encode invocation fails."""
 
 
+class VideoStopped(VideoProcessingError):
+    """The user pressed Stop (or closed the program): ffmpeg was ended."""
+
+
+# Split Video: a part must be at least this long, and more parts than
+# MANY_PARTS are asked about first.
+MIN_PART_SECONDS = 1.0
+MANY_PARTS = 20
+
+
 @dataclass
 class VideoInfo:
     duration: float          # seconds
@@ -55,6 +66,9 @@ class VideoInfo:
     rotation: int            # normalized 0/90/180/270
     has_audio: bool
     fps: float = 30.0        # pictures a second
+    creation_time: str | None = None  # when it was filmed (UTC), None when the file does not say
+    video_kbps: int = 0      # bitrate of the picture in the file, 0 when unknown
+    file_bytes: int = 0      # size of the file
 
 
 @dataclass
@@ -124,6 +138,35 @@ def extract_rotation(video_stream: dict) -> int:
     return rotation
 
 
+def filming_time(format_tags: dict) -> str | None:
+    """When the video was filmed, from the file's own tags, as UTC in the
+    form ffmpeg writes back ("2025-03-04T05:06:07.000000Z"). None when the
+    file does not say or the date cannot be read."""
+    tags = {str(k).lower(): v for k, v in (format_tags or {}).items()}
+    for key in ("creation_time", "com.apple.quicktime.creationdate"):
+        text = str(tags.get(key) or "").strip()
+        if not text:
+            continue
+        try:
+            when = datetime.fromisoformat(text)
+        except ValueError:
+            continue
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return None
+
+
+def _metadata_args(creation_time: str | None) -> list[str]:
+    """Output options for the file's own details. None of the original's
+    tags are copied, so the place where it was filmed (GPS position) is
+    not in the new file. Only the filming date is written back."""
+    args = ["-map_metadata", "-1"]
+    if creation_time:
+        args += ["-metadata", f"creation_time={creation_time}"]
+    return args
+
+
 def _parse_fps(text) -> float:
     """"30/1" or "29.97" as a number; 0.0 when it cannot be read."""
     try:
@@ -170,6 +213,17 @@ def probe(ffprobe_path: str, path: str) -> VideoInfo:
         raise UnsupportedVideoError(f"'{Path(path).name}' has an invalid video stream.")
 
     rotation = extract_rotation(video_stream)
+    try:
+        file_bytes = int(data.get("format", {}).get("size") or os.path.getsize(path))
+    except (TypeError, ValueError, OSError):
+        file_bytes = 0
+    video_kbps = _kbps(video_stream.get("bit_rate"))
+    if not video_kbps:
+        total = _kbps(data.get("format", {}).get("bit_rate"))
+        if not total and file_bytes and duration > 0:
+            total = int(file_bytes * 8 / duration / 1000)
+        audio = _kbps((audio_stream or {}).get("bit_rate")) or (DEFAULT_AUDIO_KBPS if audio_stream else 0)
+        video_kbps = max(0, total - audio)
     fps = _parse_fps(video_stream.get("avg_frame_rate")) or _parse_fps(video_stream.get("r_frame_rate")) or 30.0
 
     if rotation in (90, 270):
@@ -186,7 +240,17 @@ def probe(ffprobe_path: str, path: str) -> VideoInfo:
         rotation=rotation,
         has_audio=audio_stream is not None,
         fps=fps,
+        creation_time=filming_time(data.get("format", {}).get("tags")),
+        video_kbps=video_kbps,
+        file_bytes=file_bytes,
     )
+
+
+def _kbps(bits_per_second) -> int:
+    try:
+        return max(0, int(int(bits_per_second) / 1000))
+    except (TypeError, ValueError):
+        return 0
 
 
 def extract_frame_at(ffmpeg_path: str, input_path: str, out_image_path: str, timestamp: float) -> None:
@@ -331,7 +395,7 @@ def build_reduce_command(ffmpeg_path: str, input_path: str, output_path: str, vi
                           audio_kbps: int, has_audio: bool, crop_box: CropBox | None = None,
                           resolution_label: str | None = None, source_width: int = 0,
                           source_height: int = 0, trim_start: float = 0.0,
-                          trim_duration: float | None = None) -> list[str]:
+                          trim_duration: float | None = None, creation_time: str | None = None) -> list[str]:
     filters = _build_filters(crop_box, resolution_label, source_width, source_height)
 
     cmd = [ffmpeg_path, "-y"]
@@ -347,13 +411,14 @@ def build_reduce_command(ffmpeg_path: str, input_path: str, output_path: str, vi
         cmd += ["-c:a", "aac", "-b:a", f"{audio_kbps}k"]
     else:
         cmd += ["-an"]
+    cmd += _metadata_args(creation_time)
     cmd += [output_path]
     return cmd
 
 
 def build_split_segment_command(ffmpeg_path: str, input_path: str, output_path: str, start_s: float,
                                  duration_s: float, video_kbps: int, audio_kbps: int, has_audio: bool,
-                                 crop_box: CropBox | None = None) -> list[str]:
+                                 crop_box: CropBox | None = None, creation_time: str | None = None) -> list[str]:
     filters = _build_filters(crop_box, resolution_label=None)
 
     cmd = [ffmpeg_path, "-y", "-ss", f"{start_s:.3f}", "-i", input_path, "-t", f"{duration_s:.3f}"]
@@ -368,6 +433,7 @@ def build_split_segment_command(ffmpeg_path: str, input_path: str, output_path: 
         cmd += ["-c:a", "aac", "-b:a", f"{audio_kbps}k"]
     else:
         cmd += ["-an"]
+    cmd += _metadata_args(creation_time)
     cmd += [output_path]
     return cmd
 
@@ -378,6 +444,39 @@ def reasonable_default_kbps(display_width: int, display_height: int) -> int:
     short_edge = min(display_width, display_height)
     bucket = min(_MIN_REASONABLE_KBPS, key=lambda k: abs(k - short_edge))
     return _MIN_REASONABLE_KBPS[bucket]
+
+
+SPLIT_MAX_KBPS = 50000  # a sane top for the picture of a part
+
+
+def split_video_kbps(info: VideoInfo) -> int:
+    """The picture bitrate for the parts of Split Video: the bitrate of
+    the original, so the parts keep about its quality and together are
+    about its size. A file that does not say uses a usual rate for its
+    picture size."""
+    if info.video_kbps > 0:
+        return max(100, min(SPLIT_MAX_KBPS, info.video_kbps))
+    return reasonable_default_kbps(info.display_width, info.display_height)
+
+
+SPLIT_SIZE_ROOM = 0.95  # a part is aimed at 95% of the size asked, room for the file's own tables
+
+
+def plan_split_by_size(info: VideoInfo, target_mb: float) -> tuple[list[tuple[float, float]], int]:
+    """Split so each part is about target_mb: reckoned with the size of
+    the FILE. The number of parts is the file size over the size asked;
+    the parts are of equal length, and the picture bitrate is that of
+    the original, lowered only when a part would go over the size.
+    Returns (points, video kbps). One point means one part is enough."""
+    kbps = split_video_kbps(info)
+    if info.file_bytes <= 0:  # the size is not known: reckon with the bitrate
+        return compute_size_based_split(info.duration, target_mb, info.has_audio, kbps), kbps
+    part_bytes = target_mb * 1024 * 1024 * SPLIT_SIZE_ROOM
+    parts = max(1, math.ceil(info.file_bytes / part_bytes))
+    points = compute_equal_split_points(info.duration, parts)
+    part_s = max(0.001, info.duration / parts)
+    budget = part_bytes * 8 / part_s / 1000 - (DEFAULT_AUDIO_KBPS if info.has_audio else 0)
+    return points, max(50, min(kbps, int(budget)))
 
 
 def compute_equal_split_points(total_duration: float, num_parts: int) -> list[tuple[float, float]]:
@@ -416,9 +515,11 @@ def compute_size_based_split(total_duration: float, target_mb_per_part: float, h
     return points
 
 
-def run_ffmpeg_with_progress(cmd: list[str], duration_s: float, on_progress=None) -> None:
+def run_ffmpeg_with_progress(cmd: list[str], duration_s: float, on_progress=None, stop_event=None) -> None:
     """Runs an ffmpeg command, calling on_progress(percent: float) as it
-    reports progress. Raises VideoProcessingError on failure.
+    reports progress. Raises VideoProcessingError on failure. When
+    stop_event (a threading.Event) is set, ffmpeg is ended at once and
+    VideoStopped is raised; the caller removes the half-written file.
 
     stderr is drained concurrently on a background thread while the main
     thread reads stdout for progress -- ffmpeg writes a non-trivial
@@ -446,9 +547,21 @@ def run_ffmpeg_with_progress(cmd: list[str], duration_s: float, on_progress=None
 
     # `with proc` closes both pipes (and waits) on the way out; otherwise each
     # encode leaves two file handles open until the GC happens to collect them.
+    stopped = []
+
+    def _watch_stop():
+        while proc.poll() is None:
+            if stop_event.wait(0.1):
+                if proc.poll() is None:
+                    stopped.append(True)
+                    proc.kill()
+                return
+
     with proc:
         stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
         stderr_thread.start()
+        if stop_event is not None:
+            threading.Thread(target=_watch_stop, daemon=True).start()
 
         for line in proc.stdout:
             line = line.strip()
@@ -463,6 +576,8 @@ def run_ffmpeg_with_progress(cmd: list[str], duration_s: float, on_progress=None
         proc.wait()
         stderr_thread.join(timeout=5)
     stderr_output = "".join(stderr_lines)
+    if stopped or (stop_event is not None and stop_event.is_set() and proc.returncode != 0):
+        raise VideoStopped("Stopped.")
     if proc.returncode != 0:
         raise VideoProcessingError(f"ffmpeg failed:\n{stderr_output[-2000:]}")
     if on_progress:
@@ -562,7 +677,8 @@ def _length_words(duration_s: float) -> str:
     return f"{minutes} min" if minutes else f"{seconds} s"
 
 
-def too_long_message(limit_mb: float, duration_s: float, has_audio: bool, width: int, height: int) -> str:
+def too_long_message(limit_mb: float, duration_s: float, has_audio: bool, width: int, height: int,
+                     file_bytes: int = 0) -> str:
     """What to tell the user BEFORE the work when the video is too long
     for a file of limit_mb: the size that works, and how many parts
     Split Video would make."""
@@ -572,8 +688,11 @@ def too_long_message(limit_mb: float, duration_s: float, has_audio: bool, width:
     needed_limit = max(math.ceil(limit_mb + 0.001),
                        math.ceil(need_file_bytes / _FILE_MB))
     part_mb = float(_round_down_mb(file_mb))
-    parts = len(compute_size_based_split(duration_s, part_mb, has_audio,
-                                         reasonable_default_kbps(width, height)))
+    if file_bytes > 0:  # as Split Video reckons: with the size of the file
+        parts = max(2, math.ceil(file_bytes / (part_mb * _FILE_MB * SPLIT_SIZE_ROOM)))
+    else:
+        parts = len(compute_size_based_split(duration_s, part_mb, has_audio,
+                                             reasonable_default_kbps(width, height)))
     return (
         f"This video is {_length_words(duration_s)} long. At {part_mb:g} MB "
         f"the picture would be too poor to watch.\n\n"
@@ -587,7 +706,8 @@ def too_long_message(limit_mb: float, duration_s: float, has_audio: bool, width:
 
 def build_fit_commands(ffmpeg_path: str, input_path: str, output_path: str, plan: dict, passlog: str,
                        crop_box: CropBox | None = None, trim_start: float = 0.0,
-                       trim_duration: float | None = None) -> tuple[list[str], list[str]]:
+                       trim_duration: float | None = None,
+                       creation_time: str | None = None) -> tuple[list[str], list[str]]:
     """The two ffmpeg commands (first pass, second pass) for a plan of plan_fit."""
     filters = []
     if crop_box and not crop_box.is_degenerate():
@@ -612,14 +732,18 @@ def build_fit_commands(ffmpeg_path: str, input_path: str, output_path: str, plan
         second += ["-c:a", "aac", "-b:a", f"{plan['audio_kbps']}k", "-ac", str(plan["audio_channels"])]
     else:
         second += ["-an"]
+    second += _metadata_args(creation_time)
     second += ["-movflags", "+faststart", output_path]
     return first, second
 
 
 def fit_video(ffmpeg_path: str, input_path: str, output_path: str, plan: dict, target_mb: float,
               duration_s: float, on_progress=None, crop_box: CropBox | None = None,
-              trim_start: float = 0.0, trim_duration: float | None = None) -> dict:
+              trim_start: float = 0.0, trim_duration: float | None = None,
+              creation_time: str | None = None, stop_event=None) -> dict:
     """Encodes to output_path with two passes and measures the result.
+    The new file keeps the filming date (creation_time) and no other tag
+    of the original, so no GPS position.
     A file over target_mb is done once more with a lower bitrate.
     on_progress(percent, again) - again is True in the second run.
     Returns size_bytes, under (True when at or under the size), runs,
@@ -632,15 +756,15 @@ def fit_video(ffmpeg_path: str, input_path: str, output_path: str, plan: dict, t
             again = run == 2
             first, second = build_fit_commands(
                 ffmpeg_path, input_path, output_path, dict(plan, video_kbps=video_kbps),
-                os.path.join(work_dir, "pass"), crop_box, trim_start, trim_duration)
+                os.path.join(work_dir, "pass"), crop_box, trim_start, trim_duration, creation_time)
 
             def half(offset, again=again):
                 if on_progress is None:
                     return None
                 return lambda pct: on_progress(offset + pct / 2, again)
 
-            run_ffmpeg_with_progress(first, duration_s, on_progress=half(0))
-            run_ffmpeg_with_progress(second, duration_s, on_progress=half(50))
+            run_ffmpeg_with_progress(first, duration_s, on_progress=half(0), stop_event=stop_event)
+            run_ffmpeg_with_progress(second, duration_s, on_progress=half(50), stop_event=stop_event)
             size = os.path.getsize(output_path)
             get_logger().info("Fit run %d: asked %.2f MB, got %d bytes at %d kbit/s video",
                               run, target_mb, size, video_kbps)

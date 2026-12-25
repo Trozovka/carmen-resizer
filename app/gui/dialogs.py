@@ -51,7 +51,12 @@ HOW_TO_USE = [
     ("Split Video (Pro)",
      "1. Open the Split Video tab. Choose a video.\n"
      "2. Choose the number of parts, or the size of each part.\n"
-     "3. Press Split."),
+     "3. Press Split.\n"
+     "Each part is stored again at about the quality of the original. A part is at least 1 second long. Stop ends the work: the part being made is removed, "
+     "the finished parts stay."),
+    ("All photos together (Pro)",
+     "With many photos, tick \"The size is for all the photos together\" to keep them all under one size. "
+     "Small photos stay as they are and leave room for the others."),
     ("Crop",
      "To keep only a part of the picture: drag on the picture to mark that part, "
      "then press Crop. Clear Crop brings the whole picture back."),
@@ -59,6 +64,10 @@ HOW_TO_USE = [
      "In a folder beside the original: \"resized photo\", \"resized video\" or \"split video\". "
      "The original file is never changed. Nothing is overwritten: if a name is taken, "
      "the new file gets (2), (3) and so on."),
+    ("The place where it was taken",
+     "A phone puts the place (GPS position) into each photo and video. "
+     "The new photos and videos never have it, also a photo copied as it is. "
+     "The date it was taken stays. The original keeps everything."),
     ("Clear",
      "Clear removes only the files this program made, in the folder beside the file you have open. "
      "On Windows they go to the Recycle Bin. Your own files stay."),

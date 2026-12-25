@@ -124,6 +124,14 @@ class CropRow(ttk.Frame):
         return {"fill": "x", "pady": (theme.px(8), theme.px(8))}
 
 
+def size_text(mb: float) -> str:
+    """A file size for the screen: "640 KB" under 1 MB, else "2.35 MB".
+    1 MB = 1024 KB = 1024 x 1024 bytes, as Windows Explorer shows it."""
+    if mb < 1:
+        return f"{max(1, round(mb * 1024))} KB" if mb > 0 else "0 KB"
+    return f"{mb:.2f} MB"
+
+
 def follow_width(label: ttk.Label, margin: int = 0) -> None:
     """Makes a label wrap its text at its own current width."""
     label.bind("<Configure>", lambda e: label.configure(wraplength=max(120, e.width - margin)), add="+")
@@ -220,6 +228,10 @@ class BaseTab(ttk.Frame):
         style = {"ok": "Ok.TLabel", "error": "Error.TLabel"}.get(kind, "TLabel")
         self.status_lbl.configure(style=style)
         self.status_var.set(text)
+
+    def stop_work(self, wait_s: float = 10.0) -> None:
+        """Asks running work to stop (the program is closing). A tab with
+        long work overrides this."""
 
     def set_busy(self, busy: bool) -> None:
         """While work runs, the action and Clear buttons are off."""

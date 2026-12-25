@@ -232,3 +232,33 @@ def test_shop_licence_unchanged(setup):
     assert license_mod.has_valid_local_activation() is False
     assert license_mod.has_valid_local_activation(time.time() + 400 * DAY) is False
     assert "owner_code_until" not in read(folder)
+
+
+def test_a_clock_set_back_does_not_bring_back_an_old_record(d, monkeypatch):
+    """A record without a signed licence now keeps the latest time seen
+    too, so setting the clock back after its end date gives no Pro."""
+    fp = license_mod.get_machine_fingerprint()
+    write(d, license_key=OWNER_CODE, fingerprint=fp)
+    started_trial(d, 400, NOW)
+    assert license_mod.status(NOW)["plan"] == "pro"
+    later = NOW + 31 * DAY                     # the program ran after the date
+    license_mod.check_clock(later)
+    assert read(d)["seen"] == int(later)
+    assert license_mod.status(later)["plan"] == "free"
+    # A new start with the clock set back to a day inside the 30 days.
+    monkeypatch.setattr(license_mod, "_seen", None)
+    monkeypatch.setattr(license_mod, "_clock_back", False)
+    back = NOW + 5 * DAY
+    license_mod.check_clock(back)
+    assert license_mod.has_valid_local_activation(back) is False
+    assert license_mod.status(back)["plan"] == "free"
+    assert read(d)["seen"] == int(later)        # the clock behind never moves the mark back
+
+
+def test_an_old_record_still_works_with_the_clock_right(d):
+    write(d, license_key=OWNER_CODE, fingerprint=license_mod.get_machine_fingerprint())
+    started_trial(d, 400, NOW)
+    license_mod.check_clock(NOW)
+    assert license_mod.status(NOW + DAY)["plan"] == "pro"
+    license_mod.note_local_time(NOW + 2 * DAY)
+    assert license_mod.status(NOW + 2 * DAY)["plan"] == "pro"

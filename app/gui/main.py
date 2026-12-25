@@ -10,7 +10,7 @@ from tkinterdnd2 import TkinterDnD
 
 from app import license as license_mod
 from app.gui import theme
-from app.gui.dialogs import AboutDialog, HowToDialog, LicenceDialog, SuggestDialog, UpdateDialog
+from app.gui.dialogs import AboutDialog, HowToDialog, LicenceDialog, QuestionDialog, SuggestDialog, UpdateDialog
 from app.gui.photo_tab import PhotoTab
 from app.gui.reduce_tab import ReduceVideoTab
 from app.gui.split_tab import SplitVideoTab
@@ -307,6 +307,19 @@ class MainWindow(TkinterDnD.Tk):
             )
 
     def _on_close(self):
+        busy = [tab for tab in (self.photo_tab, self.reduce_tab, self.split_tab) if tab._busy]
+        if busy:
+            QuestionDialog(self, "Still working",
+                           "A file is still being made. Stop it and close the program?\n"
+                           "The file being made is removed. Finished files are kept.",
+                           yes="Stop and close", no="Go on working",
+                           answered=lambda yes: self._close_now(busy) if yes else None)
+            return
+        self._close_now([])
+
+    def _close_now(self, busy):
+        for tab in busy:
+            tab.stop_work()
         # Any preview temp file that was not removed right after use
         # (the app was closed in the middle of something) is swept here.
         cleanup_all_temp_files()

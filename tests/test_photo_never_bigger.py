@@ -99,7 +99,7 @@ def test_when_the_jpeg_is_not_smaller_the_input_bytes_are_kept(tmp_path, monkeyp
     path = _drawing_png(tmp_path / "small.png")
     size = path.stat().st_size
     # asked: half of what it is. Stand-in: every JPEG comes out bigger than the file.
-    monkeypatch.setattr(imaging, "_encode_jpeg", lambda img, quality: b"x" * (size + 10))
+    monkeypatch.setattr(imaging, "_encode_jpeg", lambda img, quality, exif=None: b"x" * (size + 10))
     result = reduce_photo(str(path), load_image(str(path)), _reserve_in(tmp_path / "o"), target_mb=size / 2 / MB)
     assert result["how"] == KEPT and not result["hit_target"]
     assert result["path"].name == "out.png" and result["path"].read_bytes() == path.read_bytes()
@@ -198,9 +198,11 @@ def test_tab_one_small_photo_is_copied_and_said_so(tab, tmp_path):
     assert out.read_bytes() == path.read_bytes()
     assert sorted(f.name for f in out.parent.iterdir()) == ["plan.png"]
     lines = tab.status_var.get().split("\n")
-    assert lines[0] == "Already small enough: copied as it is."
+    assert lines[0] == "Already small enough: copied as it is, without the GPS position."
     assert lines[1] == "resized photo/plan.png"
-    assert lines[2] == f"{path.stat().st_size / MB:.2f} MB, 900 x 600 px"
+    from app.gui.widgets import size_text
+    assert lines[2] == f"{size_text(path.stat().st_size / MB)}, 900 x 600 px"
+    assert lines[2].endswith("KB, 900 x 600 px")  # under 1 MB: in KB, never "0.01 MB"
 
 
 def test_tab_second_copy_never_overwrites(tab, tmp_path):
@@ -247,7 +249,7 @@ def test_tab_many_photos_small_ones_copied_big_ones_reduced_none_bigger(tab, tmp
     assert (out / "big.jpg").stat().st_size <= 0.3 * MB < big.stat().st_size
     details = {name: detail for name, ok, detail in done["r"] if ok}
     assert len(details) == 5 and done["m"] == []
-    assert details["small 0.png"].endswith("MB, copied as it is")
+    assert details["small 0.png"].endswith("KB, copied as it is")
     assert "copied" not in details["big.jpg"]
 
 
@@ -270,3 +272,34 @@ def test_no_dialog_can_open_during_tests(tk_root):
                  lambda: messagebox.showerror("t", "m")):
         with pytest.raises(AssertionError):
             call()
+
+
+def _clear_png(path, size=(600, 400)):
+    """A PNG with a clear (see-through) half and noise, so it needs a JPG to get small."""
+    import random
+    rnd = random.Random(4)
+    img = Image.new("RGBA", size, (0, 0, 0, 0))
+    px = img.load()
+    for y in range(size[1]):
+        for x in range(size[0] // 2):
+            px[x, y] = (rnd.randrange(256), rnd.randrange(256), rnd.randrange(256), 255)
+    img.save(path)
+    return path
+
+
+def test_clear_png_that_becomes_jpg_on_white_is_said(tk_root, tmp_path, background_inline):
+    from app.gui.photo_tab import PhotoTab
+    path = _clear_png(tmp_path / "logo.png")
+    tab = PhotoTab(tk_root)
+    tab._load_selection([str(path)])
+    tab._reduce_single(0.05)
+    assert "clear parts of the picture are white now: a JPG" in tab.status_var.get()
+    tab._bulk_worker([str(path)], 0.05)
+    assert "clear parts now white" in tab.status_var.get()
+    # A PNG without clear parts gets no such line.
+    plain = tmp_path / "plain.png"
+    Image.open(path).convert("RGB").save(plain)
+    tab._load_selection([str(plain)])
+    tab._reduce_single(0.05)
+    assert "white" not in tab.status_var.get()
+    tab.destroy()

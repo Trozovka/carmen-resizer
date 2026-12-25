@@ -132,3 +132,13 @@ def test_main_window_is_laid_out_bigger_at_134(monkeypatch):
     assert s134[1] == int(round(52 * s134[0])) and s134[2] == int(round(30 * s134[0]))
     assert s134[3] >= s100[3] and s134[4] >= s100[4]
     assert s134[3] <= s134[5] and s134[4] <= s134[6]  # never bigger than the screen
+
+
+def test_sizes_under_1_mb_are_shown_in_kb():
+    from app.gui.widgets import size_text
+    assert size_text(0) == "0 KB"
+    assert size_text(0.0001) == "1 KB"
+    assert size_text(0.5) == "512 KB"
+    assert size_text(0.999) == "1023 KB"
+    assert size_text(1) == "1.00 MB"
+    assert size_text(2.345) == "2.35 MB" or size_text(2.345) == "2.34 MB"

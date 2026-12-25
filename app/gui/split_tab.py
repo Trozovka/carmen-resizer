@@ -1,4 +1,6 @@
+import math
 import os
+import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -13,8 +15,12 @@ from app.gui.dialogs import require_pro
 from app.gui.dnd_utils import parse_dnd_paths
 from app.gui.ui_queue import run_in_background
 from app.gui.video_tab_base import VIDEO_EXTENSIONS, VIDEO_FILETYPES, VideoTab, describe_video, discard
-from app.gui.widgets import CropRow, short_status
+from app.gui.widgets import CropRow, short_status, size_text
 from app.output_paths import VIDEO_SPLIT_OUTPUT_SUBFOLDER, get_output_dir, record_output, unique_group_stem
+
+
+SPLIT_QUALITY_NOTE = ("Each part is stored again at about the quality of the original, "
+                      "so every cut is exact.")
 
 
 def part_name(stem: str, number: int) -> str:
@@ -69,9 +75,16 @@ class SplitVideoTab(VideoTab):
                                          font=theme.font(theme.SIZE_BASE))
         self.target_mb_entry.grid(row=1, column=1, padx=p(6), pady=(p(6), 0))
         ttk.Label(mode_frame, text="MB").grid(row=1, column=2, sticky="w", pady=(p(6), 0))
+        self.quality_note = ttk.Label(mode_frame, text=SPLIT_QUALITY_NOTE, style="Hint.TLabel",
+                                      justify="left", anchor="w")
+        self.quality_note.grid(row=2, column=0, columnspan=3, sticky="w", pady=(p(8), 0))
         self._on_mode_change()
 
         self.split_btn = self.add_action_button("Split", self._on_split)
+        # Shown only while the parts are being made.
+        self.stop_btn = ttk.Button(self.btn_row, text="Stop", command=self._on_stop)
+        self._stop_event = threading.Event()
+        self._worker = None
 
     # --- selection entry points ---------------------------------------
 
@@ -145,13 +158,28 @@ class SplitVideoTab(VideoTab):
                 if num_parts < 1:
                     raise ValueError
             except ValueError:
-                messagebox.showerror("Number of parts", "The number of parts must be a whole number, 1 or more.")
+                messagebox.showerror("Number of parts", "The number of parts must be a whole number, 2 or more.")
+                return
+            if num_parts == 1:
+                messagebox.showerror("Number of parts",
+                                     "1 part is the whole video. Type 2 parts or more.\n"
+                                     "To make the video smaller, use Resize Video.")
                 return
             points = video_mod.compute_equal_split_points(self.info.duration, num_parts)
+            kbps = video_mod.split_video_kbps(self.info)
             get_logger().info(
                 "Split mode=parts (size target field ignored): num_parts=%d -> %d point(s)",
                 num_parts, len(points),
             )
+            if self.info.duration / num_parts < video_mod.MIN_PART_SECONDS:
+                most = math.floor(self.info.duration / video_mod.MIN_PART_SECONDS)
+                messagebox.showerror(
+                    "Parts too short",
+                    f"Each part would be {self.info.duration / num_parts:.2f} s long. "
+                    f"A part must be at least 1 second. "
+                    + (f"This video can be split into {most} parts at most." if most >= 2
+                       else "This video is too short to split."))
+                return
         else:
             try:
                 target_mb = float(self.target_mb_var.get().strip().replace(",", "."))
@@ -160,20 +188,36 @@ class SplitVideoTab(VideoTab):
             except ValueError:
                 messagebox.showerror("Size of a part", "The size (MB) must be a number above 0. Example: 3 or 0.5")
                 return
-            kbps_guess = video_mod.reasonable_default_kbps(self.info.display_width, self.info.display_height)
-            points = video_mod.compute_size_based_split(
-                self.info.duration, target_mb, self.info.has_audio, kbps_guess,
-            )
+            points, kbps = video_mod.plan_split_by_size(self.info, target_mb)
             get_logger().info(
-                "Split mode=size (num_parts field ignored): target_mb=%.2f kbps_guess=%d -> %d part(s)",
-                target_mb, kbps_guess, len(points),
+                "Split mode=size (num_parts field ignored): target_mb=%.2f file=%d bytes kbps=%d -> %d part(s)",
+                target_mb, self.info.file_bytes, kbps, len(points),
             )
+            if len(points) == 1:
+                messagebox.showinfo(
+                    "One part is enough",
+                    f"This video is {size_text(self.info.file_bytes / 1024 / 1024)}, already under {target_mb:g} MB. "
+                    f"One part would be the whole video, so nothing is split.\n"
+                    f"To make it smaller, use Resize Video.")
+                self.set_status("Not split: one part is enough.")
+                return
+            if len(points) > 1 and points[0][1] < video_mod.MIN_PART_SECONDS:
+                messagebox.showerror(
+                    "Parts too short",
+                    f"Parts of about {target_mb:g} MB would be shorter than 1 second. Use a larger size.")
+                return
+
+        if len(points) > video_mod.MANY_PARTS and not messagebox.askyesno(
+                "Many parts",
+                f"This makes {len(points)} parts of about {points[0][1]:.1f} s each. Make them all?",
+                icon="warning", default="no"):
+            self.set_status("Not started.")
+            return
 
         self._apply_marked_crop()
         crop_box = self.crop_box_original
 
         out_dir = get_output_dir(self.video_path, VIDEO_SPLIT_OUTPUT_SUBFOLDER)
-        kbps = video_mod.reasonable_default_kbps(self.info.display_width, self.info.display_height)
         # Never overwrite and never remove an earlier run. If parts of
         # this name are there already, this run is named "name (2)_part1"
         # and so on, so the parts of one run always stay together.
@@ -187,27 +231,57 @@ class SplitVideoTab(VideoTab):
             cmd = video_mod.build_split_segment_command(
                 self.ffmpeg, self.video_path, str(out_path), start_s=start, duration_s=duration,
                 video_kbps=kbps, audio_kbps=video_mod.DEFAULT_AUDIO_KBPS, has_audio=self.info.has_audio,
-                crop_box=crop_box,
+                crop_box=crop_box, creation_time=self.info.creation_time,
             )
             jobs.append((cmd, duration, out_path))
 
         self.set_busy(True)
         self.progress.configure(maximum=100, value=0)
         self.set_status(f"Part 1 of {len(jobs)}: 0%")
-        run_in_background(lambda: self._split_worker(jobs, out_dir), self.ui,
-                          on_error=lambda e: self._on_failure(str(e)))
+        self._stop_event = threading.Event()
+        self._worker = run_in_background(lambda: self._split_worker(jobs, out_dir), self.ui,
+                                         on_error=lambda e: self._on_failure(str(e)))
+
+    def set_busy(self, busy: bool) -> None:
+        super().set_busy(busy)
+        if busy:
+            self.stop_btn.config(state="normal")
+            self.stop_btn.pack(side="left", padx=theme.px(6))
+        else:
+            self.stop_btn.pack_forget()
+
+    def _on_stop(self):
+        self._stop_event.set()
+        self.stop_btn.config(state="disabled")
+        self.set_status("Stopping...")
+
+    def stop_work(self, wait_s: float = 10.0) -> None:
+        """The program is closing: ffmpeg is ended and the half-written
+        part removed before the window goes."""
+        self._stop_event.set()
+        if self._worker is not None:
+            self._worker.join(wait_s)
 
     def _split_worker(self, jobs, out_dir):
         """Runs on a worker thread; the screen is reached through self.ui only."""
         results = []
         total = len(jobs)
         for idx, (cmd, duration, out_path) in enumerate(jobs):
+            if self._stop_event.is_set():
+                self.ui.post(self._on_stopped, results, out_dir)
+                return
+
             def on_progress(pct, idx=idx):
                 overall = (idx + pct / 100) / total * 100
                 self.ui.post_latest("progress", self._update_progress, idx + 1, total, pct, overall)
 
             try:
-                video_mod.run_ffmpeg_with_progress(cmd, duration, on_progress=on_progress)
+                video_mod.run_ffmpeg_with_progress(cmd, duration, on_progress=on_progress,
+                                                   stop_event=self._stop_event)
+            except video_mod.VideoStopped:
+                discard(out_path)
+                self.ui.post(self._on_stopped, results, out_dir)
+                return
             except video_mod.VideoProcessingError as e:
                 discard(out_path)
                 self.ui.post(self._on_failure, str(e), len(results))
@@ -228,13 +302,26 @@ class SplitVideoTab(VideoTab):
             self.set_status("Not saved.", "error")
         messagebox.showerror("The video could not be split", message)
 
+    def _on_stopped(self, results, out_dir):
+        """Stop was pressed: the part being made is removed, the finished
+        parts are kept and named."""
+        self.set_busy(False)
+        self.progress.configure(value=0)
+        if not results:
+            self.set_status("Stopped. No part was kept.", "error")
+            return
+        lines = [f"Stopped. The part being made was removed. "
+                 f"{len(results)} finished part(s) kept in {out_dir.name}/:"]
+        lines += [f"  {os.path.basename(path)}" for path in results]
+        self.set_status(short_status(lines), "error")
+
     def _on_success(self, results, out_dir):
         self.set_busy(False)
         self.progress.configure(value=100)
         lines = [f"Done. Created {len(results)} file(s) in {out_dir.name}/:"]
         for path in results:
             size_mb = os.path.getsize(path) / 1024 / 1024
-            lines.append(f"  {os.path.basename(path)}: {size_mb:.2f} MB")
+            lines.append(f"  {os.path.basename(path)}: {size_text(size_mb)}")
         self.set_status(short_status(lines), "ok")
 
     # --- clear ---------------------------------------------------------------

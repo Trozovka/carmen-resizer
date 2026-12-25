@@ -10,11 +10,15 @@ from app.gui.crop_canvas import CropCanvas, make_preview
 from app.gui.dialogs import require_pro
 from app.gui.dnd_utils import parse_dnd_paths
 from app.gui.ui_queue import run_in_background
-from app.gui.widgets import BaseTab, CropRow, result_lines, short_status
-from app.imaging import COPIED, KEPT, CropBox, UnsupportedImageError, crop_image, load_image, reduce_photo
+from app.gui.widgets import BaseTab, CropRow, result_lines, short_status, size_text
+from app.imaging import (COPIED, KEPT, CropBox, UnsupportedImageError, crop_image, load_image, reduce_photo,
+                         reduce_together)
 from app.output_paths import PHOTO_OUTPUT_SUBFOLDER, get_output_dir, record_output, reserve_output_path
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
+TOGETHER_TEXT = "The size is for all the photos together"
+WHITE_LINE = "The clear parts of the picture are white now."
+WHITE_JPG_LINE = "The clear parts of the picture are white now: a JPG cannot have clear parts."
 
 
 def _discard(path) -> None:
@@ -78,6 +82,9 @@ class PhotoTab(BaseTab):
 
         self.add_target_field("1")
         self.reduce_btn = self.add_action_button("Resize", self._on_reduce)
+        # Many photos only (Pro): the size is for all the photos together.
+        self.together_var = tk.BooleanVar(value=False)
+        self.together_check = ttk.Checkbutton(self.middle, text=TOGETHER_TEXT, variable=self.together_var)
 
     # --- selection entry points ---------------------------------------
 
@@ -149,6 +156,8 @@ class PhotoTab(BaseTab):
         rows = [(self.secondary_choose_btn, {"pady": (theme.px(8), 0)})]
         if single:
             rows.append((self.crop_frame, CropRow.pack_options()))
+        else:
+            rows.append((self.together_check, {"anchor": "w", "pady": (theme.px(8), 0)}))
         self.arrange_rows(rows)
         self.set_status("")
         self.progress["value"] = 0
@@ -164,6 +173,15 @@ class PhotoTab(BaseTab):
             return
         self.pil_image = crop_image(self.pil_image, CropBox(*box))
         self.canvas.set_image(self.pil_image)
+        self._show_name_line()
+
+    def _show_name_line(self):
+        """The top line: name and picture size, after a crop the cropped size."""
+        if not self.selected_paths or self.pil_image is None:
+            return
+        img = self.pil_image
+        cropped = ", cropped" if img is not self.original_pil_image else ""
+        self.filename_var.set(f"{os.path.basename(self.selected_paths[0])}   {img.width} x {img.height} px{cropped}")
 
     def _on_clear_crop(self):
         if self.original_pil_image is None:
@@ -171,6 +189,7 @@ class PhotoTab(BaseTab):
         self.pil_image = self.original_pil_image
         self.canvas.set_image(self.pil_image)
         self.canvas.clear_crop()
+        self._show_name_line()
 
     # --- reduce (single or bulk) -----------------------------------------
 
@@ -231,22 +250,26 @@ class PhotoTab(BaseTab):
         self._stop_working()
         self.progress["value"] = 100
         where = f"{out_dir.name}/{out_path.name}"
-        first = {COPIED: f"Already small enough: copied as it is.\n{where}",
-                 KEPT: f"It could not be made smaller: copied as it is.\n{where}"}.get(result["how"],
+        first = {COPIED: f"Already small enough: copied as it is, without the GPS position.\n{where}",
+                 KEPT: f"It could not be made smaller: copied as it is, without the GPS position.\n{where}"}.get(result["how"],
                                                                                     f"Saved: {where}")
-        self.set_status(
-            f"{first}\n"
-            f"{result['size_mb']:.2f} MB, {result['width']} x {result['height']} px",
-            "ok",
-        )
+        lines = [first, f"{size_text(result['size_mb'])}, {result['width']} x {result['height']} px"]
+        if result.get("white_background"):
+            lines.append(WHITE_JPG_LINE if Path(out_path).suffix.lower() == ".jpg" else WHITE_LINE)
+        self.set_status("\n".join(lines), "ok")
         if not result["hit_target"]:
             messagebox.showwarning(
                 "Target size not reached",
                 f"{target_mb:g} MB is too small for this photo. The smallest result is "
-                f"{result['size_mb']:.2f} MB. It was saved.",
+                f"{size_text(result['size_mb'])}. It was saved.",
             )
 
     def _reduce_bulk(self, target_mb: float):
+        if self.together_var.get():
+            if not require_pro(self, "All photos together under one size"):
+                return
+            self._reduce_together(target_mb)
+            return
         self.set_busy(True)
         self.progress.configure(mode="determinate", maximum=len(self.selected_paths), value=0)
         self.set_status("Starting...")
@@ -267,7 +290,9 @@ class PhotoTab(BaseTab):
                 img = load_image(path)
                 _, _, result = _reduce_to_folder(path, img, target_mb, changed=False)
                 note = ", copied as it is" if result["how"] in (COPIED, KEPT) else ""
-                results.append((name, True, f"{result['size_mb']:.2f} MB{note}"))
+                if result.get("white_background"):
+                    note += ", clear parts now white"
+                results.append((name, True, f"{size_text(result['size_mb'])}{note}"))
                 if not result["hit_target"]:
                     missed_target.append((name, result["size_mb"]))
             except Exception as e:
@@ -285,7 +310,7 @@ class PhotoTab(BaseTab):
 
         if missed_target:
             shown = missed_target[:10]
-            detail_lines = "\n".join(f"  {name}: {size:.2f} MB" for name, size in shown)
+            detail_lines = "\n".join(f"  {name}: {size_text(size)}" for name, size in shown)
             if len(missed_target) > len(shown):
                 detail_lines += f"\n  ... and {len(missed_target) - len(shown)} more"
             messagebox.showwarning(
@@ -293,6 +318,62 @@ class PhotoTab(BaseTab):
                 f"{target_mb:g} MB is too small for {len(missed_target)} photo(s). "
                 f"They were saved at the smallest size possible:\n{detail_lines}",
             )
+
+    # --- many photos, one size for all together (Pro) --------------------------
+
+    def _reduce_together(self, total_mb: float):
+        self.set_busy(True)
+        self.progress.configure(mode="determinate", maximum=len(self.selected_paths), value=0)
+        self.set_status("Starting...")
+        paths = list(self.selected_paths)
+        run_in_background(lambda: self._together_worker(paths, total_mb), self.ui,
+                          on_error=lambda e: self._on_together_done([], total_mb, str(e)))
+
+    def _together_worker(self, paths: list[str], total_mb: float):
+        """Runs on a worker thread. Every change on screen goes through self.ui."""
+        count = [0]
+
+        def reduce_one(path, share_mb):
+            count[0] += 1
+            self.ui.post_latest("status", self.set_status,
+                                f"Photo {count[0]} of {len(paths)}: {os.path.basename(path)}")
+            try:
+                return _reduce_to_folder(path, load_image(path), share_mb, changed=False)[2]
+            finally:
+                self.ui.post_latest("progress", self.progress.configure, {"value": count[0]})
+
+        self.ui.post(self._on_together_done, reduce_together(paths, total_mb, reduce_one), total_mb)
+
+    def _on_together_done(self, done, total_mb: float, error: str | None = None):
+        self.set_busy(False)
+        self.progress.configure(value=self.progress["maximum"])
+        if error is not None:
+            self.set_status("Not saved.", "error")
+            messagebox.showerror("Not saved", f"The photos could not be saved:\n{error}")
+            return
+        results = []
+        total = 0.0
+        for path, result in done:
+            name = os.path.basename(path)
+            if isinstance(result, Exception):
+                results.append((name, False, str(result)))
+                continue
+            total += result["size_mb"]
+            note = ", copied as it is" if result["how"] in (COPIED, KEPT) else ""
+            if result.get("white_background"):
+                note += ", clear parts now white"
+            results.append((name, True, f"{size_text(result['size_mb'])}{note}"))
+        lines = result_lines(results)
+        lines.insert(1, f"All together: {size_text(total)} of {total_mb:g} MB.")
+        reached = total <= total_mb
+        all_ok = all(ok for _, ok, _ in results)
+        self.set_status(short_status(lines), "ok" if all_ok and reached else "error")
+        if not reached:
+            messagebox.showwarning(
+                "Size not reached",
+                f"Together the {len(results)} photos are {size_text(total)}, over {total_mb:g} MB. "
+                f"They were saved as small as they could be made.\n"
+                f"Use a larger size, or fewer photos.")
 
     # --- clear ---------------------------------------------------------------
 

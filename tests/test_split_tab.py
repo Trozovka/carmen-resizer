@@ -158,7 +158,7 @@ def test_only_selected_mode_field_is_honored_when_both_are_populated(tk_root, tm
     tab._load_video(str(video_path))
 
     tab.num_parts_var.set("4")     # populated, but mode is "size" -- must be ignored
-    tab.target_mb_var.set("1")
+    tab.target_mb_var.set("0.2")  # the file is about 0.44 MB
     tab.mode_var.set("size")
     tab._on_mode_change()
 

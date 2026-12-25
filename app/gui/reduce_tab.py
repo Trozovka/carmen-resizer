@@ -1,4 +1,5 @@
 import os
+import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -13,7 +14,7 @@ from app.gui.dnd_utils import parse_dnd_paths
 from app.gui.trim_bar import TrimBar
 from app.gui.ui_queue import run_in_background
 from app.gui.video_tab_base import VIDEO_EXTENSIONS, VIDEO_FILETYPES, VideoTab, describe_video, discard
-from app.gui.widgets import CropRow, result_lines, short_status
+from app.gui.widgets import CropRow, result_lines, short_status, size_text
 from app.output_paths import VIDEO_REDUCE_OUTPUT_SUBFOLDER, get_output_dir, record_output, reserve_output_path
 
 TRIM_SCRUB_DEBOUNCE_MS = 120  # avoid re-extracting a frame on every single drag-motion event
@@ -29,6 +30,8 @@ class ReduceVideoTab(VideoTab):
         self._trim_scrub_after_id = None
         self._scrub_running = False
         self._scrub_waiting: float | None = None
+        self._stop_event = threading.Event()
+        self._worker = None
 
         self.canvas = CropCanvas(self.middle, min_width=p(360), min_height=p(120))
         self.canvas.pack(fill="both", expand=True)
@@ -117,6 +120,13 @@ class ReduceVideoTab(VideoTab):
                 self.set_status(f"{target_mb:g} MB: {video_mod.describe_plan(plan)}.")
         elif not quiet:
             self.set_status(f"Size set: {target_mb:g} MB.")
+
+    def _after_crop_change(self) -> None:
+        """After a crop the top line and the line of what the video will be
+        show the new picture size."""
+        super()._after_crop_change()
+        if len(self.selected_paths) == 1 and self.info is not None:
+            self._show_plan(quiet=True)
 
     # --- selection entry points ---------------------------------------
 
@@ -265,7 +275,7 @@ class ReduceVideoTab(VideoTab):
             if self._plan(target_mb)["too_long"]:
                 # Said before the work, with what would work.
                 question = video_mod.too_long_message(target_mb, self._encode_length(), self.info.has_audio,
-                                                      *self._picture_size())
+                                                      *self._picture_size(), file_bytes=self.info.file_bytes)
                 if not messagebox.askyesno(f"Too long for {target_mb:g} MB", question, icon="warning",
                                            default="no"):
                     self.set_status("Not started.")
@@ -290,14 +300,22 @@ class ReduceVideoTab(VideoTab):
         out_path = reserve_output_path(out_dir, Path(original_path).stem, ".mp4")
         job = dict(input_path=original_path, output_path=str(out_path), plan=plan,
                    target_mb=target_mb, duration_s=encode_duration,
-                   crop_box=self.crop_box_original,
+                   crop_box=self.crop_box_original, creation_time=info.creation_time,
                    trim_start=0.0 if full else trim_start, trim_duration=None if full else encode_duration)
 
         self.set_busy(True)
         self.progress.configure(maximum=100, value=0)
         self.set_status("Reducing the video... 0%")
-        run_in_background(lambda: self._single_worker(job, out_dir, out_path, target_mb), self.ui,
-                          on_error=lambda e: self._on_single_failure(str(e)))
+        self._stop_event = threading.Event()
+        self._worker = run_in_background(lambda: self._single_worker(job, out_dir, out_path, target_mb), self.ui,
+                                         on_error=lambda e: self._on_single_failure(str(e)))
+
+    def stop_work(self, wait_s: float = 10.0) -> None:
+        """The program is closing: ffmpeg is ended and the half-written
+        file removed before the window goes."""
+        self._stop_event.set()
+        if self._worker is not None:
+            self._worker.join(wait_s)
 
     def _single_worker(self, job, out_dir, out_path, limit_mb):
         """Runs on a worker thread; the screen is reached through self.ui only."""
@@ -305,7 +323,7 @@ class ReduceVideoTab(VideoTab):
             self.ui.post_latest("progress", self._update_single_progress, pct, again)
 
         try:
-            result = video_mod.fit_video(self.ffmpeg, on_progress=on_progress, **job)
+            result = video_mod.fit_video(self.ffmpeg, on_progress=on_progress, stop_event=self._stop_event, **job)
         except video_mod.VideoProcessingError as e:
             discard(out_path)
             self.ui.post(self._on_single_failure, str(e))
@@ -330,13 +348,13 @@ class ReduceVideoTab(VideoTab):
         self.progress.configure(value=100)
         size_mb = result["size_bytes"] / 1024 / 1024
         self.set_status(f"Saved: {out_dir.name}/{out_path.name}\n"
-                        f"{size_mb:.2f} MB, {video_mod.describe_plan(plan)}.",
+                        f"{size_text(size_mb)}, {video_mod.describe_plan(plan)}.",
                         "ok" if result["under"] else "error")
         if not result["under"]:
             messagebox.showwarning(
                 "Size not reached",
                 f"This video could not be made as small as {target_mb:g} MB. The saved file "
-                f"is {size_mb:.2f} MB. "
+                f"is {size_text(size_mb)}. "
                 f"Use a larger size, trim the video, or split it into parts.")
 
     def _encode_bulk(self, target_mb: float):
@@ -344,8 +362,9 @@ class ReduceVideoTab(VideoTab):
         self.progress.configure(maximum=100, value=0)
         self.set_status("Starting...")
         paths = list(self.selected_paths)
-        run_in_background(lambda: self._bulk_worker(paths, target_mb), self.ui,
-                          on_error=lambda e: self._on_bulk_done([("", False, str(e))], [], target_mb))
+        self._stop_event = threading.Event()
+        self._worker = run_in_background(lambda: self._bulk_worker(paths, target_mb), self.ui,
+                                         on_error=lambda e: self._on_bulk_done([("", False, str(e))], [], target_mb))
 
     def _bulk_worker(self, paths: list[str], target_mb: float):
         """Runs on a worker thread; the screen is reached through self.ui only."""
@@ -356,6 +375,8 @@ class ReduceVideoTab(VideoTab):
         file_mb = target_mb
 
         for idx, path in enumerate(paths):
+            if self._stop_event.is_set():
+                return
             name = os.path.basename(path)
             self.ui.post_latest("progress", self._update_bulk_progress, idx + 1, total, name, 0, idx / total * 100)
             out_path = None
@@ -371,10 +392,11 @@ class ReduceVideoTab(VideoTab):
                     self.ui.post_latest("progress", self._update_bulk_progress, idx + 1, total, name, pct, overall)
 
                 result = video_mod.fit_video(self.ffmpeg, path, str(out_path), plan, file_mb, info.duration,
-                                             on_progress=on_progress)
+                                             on_progress=on_progress, creation_time=info.creation_time,
+                                             stop_event=self._stop_event)
                 record_output(out_path)
                 size_mb = result["size_bytes"] / 1024 / 1024
-                results.append((name, True, f"{size_mb:.2f} MB, "
+                results.append((name, True, f"{size_text(size_mb)}, "
                                             f"{plan['width']} x {plan['height']}"))
                 if plan["too_long"] or not result["under"]:
                     missed_target.append(name)

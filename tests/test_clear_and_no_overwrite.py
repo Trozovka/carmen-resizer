@@ -263,13 +263,13 @@ def test_clear_with_only_foreign_files_removes_nothing(tk_root, tmp_path, sample
     tab.destroy()
 
 
-def test_split_clear_removes_only_its_own_parts(tk_root, tmp_path, sample_video_short_path, background_inline):
+def test_split_clear_removes_only_its_own_parts(tk_root, tmp_path, sample_video_path, background_inline):
     from app.gui.split_tab import SplitVideoTab
 
-    out_dir = get_output_dir(sample_video_short_path, "split video")
+    out_dir = get_output_dir(sample_video_path, "split video")
     (out_dir / "keep me.mp4").write_bytes(b"x")
     tab = SplitVideoTab(tk_root)
-    tab._load_video(sample_video_short_path)
+    tab._load_video(sample_video_path)
     tab.num_parts_var.set("2")
     tab._on_split()
     assert len(list(out_dir.iterdir())) == 3

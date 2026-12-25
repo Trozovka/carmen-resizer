@@ -136,7 +136,7 @@ def _fake_runs(sizes):
     """Stands in for ffmpeg: every second pass writes a file of the next size."""
     calls = []
 
-    def fake(cmd, duration_s, on_progress=None):
+    def fake(cmd, duration_s, on_progress=None, stop_event=None):
         calls.append(cmd)
         if cmd[cmd.index("-pass:v") + 1] == "2":
             Path(cmd[-1]).write_bytes(b"0" * sizes.pop(0))
@@ -250,7 +250,8 @@ def test_reduce_through_the_tab_saves_under_the_size_beside_the_original(tab, sa
     assert 0 < size <= 0.3 * 1024 * 1024               # the number is the size of the file
     lines = tab.status_var.get().split("\n")
     assert lines[0] == "Saved: resized video/sample.mp4"
-    assert lines[1].startswith(f"{size / 1024 / 1024:.2f} MB, ") and lines[1].endswith("pictures a second.")
+    from app.gui.widgets import size_text
+    assert lines[1].startswith(f"{size_text(size / 1024 / 1024)}, ") and lines[1].endswith("pictures a second.")
     assert len(lines) == 2
     assert not tab._busy
 

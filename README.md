@@ -50,10 +50,12 @@ Three tabs in one window: Resize Photo, Resize Video, Split Video.
   press Crop. Clear Crop brings the whole picture back. With many photos
   there is no crop. A photo that is already under the size is copied as
   it is, in its own format; the status line says "Already small enough:
-  copied as it is." No result is bigger than its original: if the new
+  copied as it is, without the GPS position." No result is bigger than its original: if the new
   JPEG would be bigger, the original's own bytes are kept. A cropped
   photo is saved again (a PNG stays a PNG when that is small enough) and
-  is held under the size of its original too. The program reads JPG and
+  is held under the size of its original too. The clear (see-through)
+  parts of a PNG become white in a new file, and the status line says
+  so (a JPG cannot have clear parts). The program reads JPG and
   PNG. It does not read HEIC; the message says to save the photo as JPG
   first.
 - **Resize Video.** The same for videos: one or many, the same Crop and
@@ -75,7 +77,20 @@ Three tabs in one window: Resize Photo, Resize Video, Split Video.
   also says which file is running.
 - **Split Video (Pro).** Cuts one video into a number of equal parts, or
   into parts of about a size in MB. Only one of the two can be chosen at
-  a time. Every part is encoded again, so the cuts are exact.
+  a time. Every part is encoded again, so the cuts are exact, at the
+  bitrate of the original, so the parts keep about its quality and
+  together are about its size. The page says so. A part
+  must be at least 1 second long. "Split so each part is about N MB"
+  reckons with the size of the file: a 12 MB video at 4 MB makes 4
+  parts of equal length, each under 4 MB. When the video is already
+  under the size, it says that one part is enough, before anything is
+  written. More than 20 parts are asked about
+  first. Stop ends the work at once: the part being made is removed and
+  the finished parts are named on the status line and kept. Closing the
+  program while a file is being made asks first.
+
+**Sizes on the screen.** A size under 1 MB is shown in KB (for example
+640 KB), a larger one in MB with two decimals.
 
 **Target that cannot be reached.** If the size you ask for is too small
 for the photo or the video, a message says why and gives the closest
@@ -86,6 +101,14 @@ above). Files from different folders each go beside their own
 original. The parts of a second split of the same video are named
 "name (2)_part1" and so on, so the parts of one run stay together.
 
+**The place where it was taken.** A phone writes the GPS position into
+each photo and video. No new file of this program has it: a resized
+photo, a photo copied as it is, a resized video, and every part of Split
+Video. The date the photo was taken or the video was filmed stays. A
+photo copied as it is keeps its picture and all its other details; only
+the GPS part is cut out. A photo stored again keeps only the date. The
+original is never changed and keeps everything.
+
 **Clear.** The Clear button on each tab removes only the files this
 program wrote itself, in the output folder beside the open file. It
 keeps a list of them for that. Other files in the folder stay.
@@ -94,6 +117,16 @@ files go to the Recycle Bin.
 
 **Many files at once (Pro).** The size you type is used for each file on
 its own. At the end there is one summary with the result for each file.
+
+**All photos together under one size (Pro).** With many photos, tick
+"The size is for all the photos together": then the size
+is for all of them together, for example 12 photos in 5 MB. The size is
+shared by need, not equally: the photos go from the smallest file to the
+largest, each gets an equal share of what is still free, and a photo
+that is already under its share is copied as it is, so the room it does
+not use goes to the larger photos. If the photos cannot be made that
+small together, a message says how big they are together, and that a
+larger size or fewer photos will do.
 
 **Works offline.** No internet is needed to work on files. It is needed
 once to check a Pro key, and for the update check.
@@ -147,6 +180,21 @@ email, press "Unlock Pro".
   name or email.
 - A Pro key bought for an earlier version works as before.
 - A licence problem never stops the program: it falls back to Free.
+
+## New in 1.6.0
+
+- **The place where it was taken no longer stays in your photos and videos.** A phone can store the GPS position inside a photo or video, so one taken on board can show where the ship was. Before, a resized video, every part of Split Video and a photo could keep it. Now no photo or video keeps the place, and every one keeps its date. A file made with an earlier version still holds it: make it again if you are going to pass it on. A photo whose place cannot be taken out is refused, with a line that says to save it as JPG first.
+- A resized photo lost the date taken; now it keeps it.
+- The size is for all the photos together (Pro): with many photos, tick it and the whole set stays under the size you type, like 12 photos in 5 MB.
+- Split Video took any number of parts and could not be stopped. Now a part is at least 1 second, more than 20 parts are asked about first, and a Stop button ends the work.
+- Split Video made the parts much worse than the video. Now they keep about the quality of the video.
+- Split into 1 part stored the whole video again. Now it says to type 2 or more.
+- Split by size gave one small file. Now it gives parts, each under the size.
+- Closing the program while a file was being made gave no question. Now it asks first, in the program's own box.
+- A PNG with clear parts came out on white without a word. Now the status line says so.
+- After a crop the size lines still gave the old size. Now they give the cropped size.
+- A small result showed 0.00 MB. Now small sizes are in KB.
+- A damaged licence file stopped a new activation being saved. Now it can always be saved.
 
 ## New in 1.5.1
 

@@ -32,9 +32,12 @@ def discard(path) -> None:
         pass
 
 
-def describe_video(name: str, info: video_mod.VideoInfo) -> str:
+def describe_video(name: str, info: video_mod.VideoInfo, size: tuple[int, int] | None = None) -> str:
+    """The top line: name, length, picture size (after a crop: the cropped size), sound."""
     sound = "with sound" if info.has_audio else "no sound"
-    return f"{name}   {info.duration:.1f} s, {info.display_width} x {info.display_height}, {sound}"
+    w, h = size or (info.display_width, info.display_height)
+    cropped = ", cropped" if size else ""
+    return f"{name}   {info.duration:.1f} s, {w} x {h}{cropped}, {sound}"
 
 
 class VideoTab(BaseTab):
@@ -137,6 +140,19 @@ class VideoTab(BaseTab):
             self.crop_box_original = video_mod.CropBox(prev.left + nl, prev.top + nt, prev.left + nr, prev.top + nb)
         self.preview_image = self._cropped(self.original_preview_image)
         self.canvas.set_image(self.preview_image)
+        self._after_crop_change()
+
+    def _after_crop_change(self) -> None:
+        """The top line shows the picture size after the crop."""
+        path = self._current_video_path()
+        if path is None or self.info is None:
+            return
+        size = None
+        cb = self.crop_box_original
+        if cb is not None and not cb.is_degenerate():
+            cb = cb.normalized(self.info.display_width, self.info.display_height)
+            size = (cb.width, cb.height)
+        self.filename_var.set(describe_video(os.path.basename(path), self.info, size))
 
     def _cropped(self, frame):
         """`frame` (a full upright frame) cut to the current crop."""
@@ -158,6 +174,7 @@ class VideoTab(BaseTab):
         self.crop_box_original = None
         self.preview_image = self.original_preview_image
         self.canvas.set_image(self.preview_image)
+        self._after_crop_change()
 
     # --- playback (picture only, no sound) ----------------------------------
 
