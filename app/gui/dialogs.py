@@ -10,18 +10,19 @@ from tkinter import ttk
 
 from app import licence_server
 from app import license as license_mod
+from app import passport_photo
 from app.gui import theme
 from app.gui.ui_queue import UiQueue
-from app.version import APP_NAME, APP_VERSION
+from app.version import APP_NAME, APP_SUBTITLE, APP_VERSION
 
 # The last line of About. The Linux program carries no FFmpeg of its own:
 # it uses the ffmpeg of the system (apt package "ffmpeg").
 if sys.platform.startswith("linux"):
-    ABOUT_PARTS_TEXT = ("It uses OpenCV, Pillow and other free software. Their licences are in the file "
+    ABOUT_PARTS_TEXT = ("It uses Pillow and other free software. Their licences are in the file "
                         "THIRD-PARTY-NOTICES in the folder of the program. For videos it uses FFmpeg of "
                         "your Linux system, which is not part of this program and keeps its own licence.")
 else:
-    ABOUT_PARTS_TEXT = ("It uses FFmpeg, OpenCV, Pillow and other free software. Their licences are in the file "
+    ABOUT_PARTS_TEXT = ("It uses FFmpeg, Pillow and other free software. Their licences are in the file "
                         "THIRD-PARTY-NOTICES in the folder of the program.")
 
 CHECK_FAILED = "The key could not be checked. Please try again."
@@ -31,7 +32,8 @@ SOURCE_SHOWN = "github.com/Trozovka/carmen-resizer"
 SOURCE_URL = "https://github.com/Trozovka/carmen-resizer"
 
 FREE_TEXT = "Free for good: make one photo or one video smaller at a time, with crop and trim."
-PRO_TEXT = "Pro adds: many photos or videos in one go, and Split Video (cut one video into parts)."
+PRO_TEXT = ("Pro adds: many photos or videos in one go, Split Video (cut one video into parts), "
+            "and Passport Photo (visa, passport and seaman's book photos at the right size).")
 
 # (heading, text) pairs of the "How to use" page.
 HOW_TO_USE = [
@@ -47,6 +49,7 @@ HOW_TO_USE = [
      "2. To cut the length, drag the two handles of the Trim bar.\n"
      "3. Size: pick 3, 6, 10 or 25 MB, or type another number. Press Resize.\n"
      "The new video is made no bigger than that number.\n"
+     "HDR video of a newer phone is turned into normal colours.\n"
      "Play shows the picture only, without sound. The new video keeps its sound."),
     ("Split Video (Pro)",
      "1. Open the Split Video tab. Choose a video.\n"
@@ -57,11 +60,21 @@ HOW_TO_USE = [
     ("All photos together (Pro)",
      "With many photos, tick \"The size is for all the photos together\" to keep them all under one size. "
      "Small photos stay as they are and leave room for the others."),
+    ("Passport Photo (Pro)",
+     # HQ's words (1 January 2027): change them only on HQ's word.
+     "1. Choose the document.\n"
+     "2. Open the photo.\n"
+     "3. Move and size it until the top of the head and the chin touch the lines.\n"
+     "4. Press Make Photo.\n"
+     "5. Print at 100 %, never 'fit to page', and measure the print with a ruler.\n"
+     "The office that takes the photo has the last word."),
+    (passport_photo.WHY_TITLE, passport_photo.WHY_TEXT),
     ("Crop",
      "To keep only a part of the picture: drag on the picture to mark that part, "
      "then press Crop. Clear Crop brings the whole picture back."),
     ("Where the new files are",
-     "In a folder beside the original: \"resized photo\", \"resized video\" or \"split video\". "
+     "In a folder beside the original: \"resized photo\", \"resized video\", \"split video\" "
+     "or \"passport photo\". "
      "The original file is never changed. Nothing is overwritten: if a name is taken, "
      "the new file gets (2), (3) and so on."),
     ("The place where it was taken",
@@ -546,8 +559,10 @@ class AboutDialog(_Dialog):
             self._logo_img = ImageTk.PhotoImage(logo)
             self.logo_lbl = tk.Label(head, image=self._logo_img, bg=theme.SURFACE, bd=0)
             self.logo_lbl.pack(side="left")
+        self.para(APP_SUBTITLE, bold=True)
         self.para(f"Version {APP_VERSION}")
         self.para("Make photos and videos smaller, so they are easy to send. "
+                  "Make the photo for a visa, a passport or an ID at the right size. "
                   "It works on your own computer. No account. Nothing is uploaded.")
         self.para("Made by John Winsome Munar, Master Mariner.")
         self.website_link = self.link("Website:  ", WEBSITE_URL, WEBSITE_URL)

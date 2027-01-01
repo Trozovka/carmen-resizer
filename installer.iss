@@ -8,9 +8,10 @@
 [Setup]
 AppId={{7B6C2B0E-51D4-4D0B-8E57-3A0C5D2E91A4}}
 AppName=Carmen Resizer
-AppVersion=1.6.0
-AppVerName=Carmen Resizer 1.6.0
+AppVersion=1.7.0
+AppVerName=Carmen Resizer 1.7.0
 AppPublisher=John Winsome Munar
+AppComments=Photo and video resizer. Passport, visa and ID photo maker.
 AppPublisherURL=https://captainmunar.com
 AppSupportURL=https://captainmunar.com
 AppContact=hello@captainmunar.com
@@ -22,13 +23,20 @@ DefaultGroupName=Carmen Resizer
 UsePreviousGroup=no
 UninstallDisplayName=Carmen Resizer
 UninstallDisplayIcon={app}\CarmenResizer.exe
-Compression=lzma2
+; The strongest setting of the installer's own compression, with a 256 MB
+; window: ffmpeg.exe and ffprobe.exe (110 MB each) are nearly the same
+; file, and with a window larger than one of them the second is stored
+; as a copy of the first. Plain compression of the installer file: the
+; programs inside are not packed or changed.
+Compression=lzma2/ultra64
+LZMADictionarySize=262144
+LZMAUseSeparateProcess=yes
 SolidCompression=yes
 OutputDir=installer_output
 OutputBaseFilename=CarmenResizerSetup
 SetupIconFile=assets\carmen.ico
 WizardSmallImageFile=assets\installer\carmen-icon-light-55.bmp,assets\installer\carmen-icon-light-69.bmp,assets\installer\carmen-icon-light-83.bmp,assets\installer\carmen-icon-light-110.bmp,assets\installer\carmen-icon-light-138.bmp
-VersionInfoVersion=1.6.0
+VersionInfoVersion=1.7.0
 VersionInfoProductName=Carmen Resizer
 VersionInfoDescription=Carmen Resizer Setup
 VersionInfoCompany=John Winsome Munar
@@ -50,7 +58,11 @@ Type: files; Name: "{autodesktop}\Simple Photo & Video Resizer.lnk"
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
-Source: "dist\CarmenResizer\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+; The drag-and-drop part comes with files for every system. Only the
+; folder for 64-bit Windows (win-x64) is used here; the others stay out.
+; The 609 time zone files of Tcl stay out too: no script of the program
+; asks Tcl for a date or a clock time (tests/test_packaging.py).
+Source: "dist\CarmenResizer\*"; DestDir: "{app}"; Excludes: "\_internal\tkinterdnd2\tkdnd\osx-*,\_internal\tkinterdnd2\tkdnd\linux-*,\_internal\tkinterdnd2\tkdnd\win-arm64*,\_internal\tkinterdnd2\tkdnd\win-x86*,\_internal\tkinterdnd2\tkdnd\win-x64-tcl9,\_internal\_tcl_data\tzdata"; Flags: recursesubdirs ignoreversion
 ; Licences of the free software inside the program, in the install folder.
 Source: "THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion

@@ -11,13 +11,14 @@ from tkinterdnd2 import TkinterDnD
 from app import license as license_mod
 from app.gui import theme
 from app.gui.dialogs import AboutDialog, HowToDialog, LicenceDialog, QuestionDialog, SuggestDialog, UpdateDialog
+from app.gui.passport_tab import PassportTab
 from app.gui.photo_tab import PhotoTab
 from app.gui.reduce_tab import ReduceVideoTab
 from app.gui.split_tab import SplitVideoTab
 from app.gui.temp_files import cleanup_all as cleanup_all_temp_files
 from app.gui.ui_queue import UiQueue
 from app.update_check import check_for_update
-from app.version import APP_NAME, APP_VERSION
+from app.version import APP_NAME, APP_SUBTITLE, APP_VERSION
 
 # Size wanted on a 100 % screen. The real size is cut down to what the
 # screen has, so the bottom buttons are never off a small laptop screen.
@@ -186,6 +187,11 @@ class MainWindow(TkinterDnD.Tk):
         self._plan_text = ""
         self._menu: SettingsMenu | None = None
 
+        # What the program is, in one line under the bar.
+        self.subtitle_lbl = tk.Label(self, text=APP_SUBTITLE, anchor="w", bg=theme.BG, fg=theme.MUTED,
+                                     font=theme.font(theme.SIZE_HINT), padx=p(16), pady=p(4))
+        self.subtitle_lbl.pack(fill="x")
+
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill="both", expand=True)
         self.photo_tab = PhotoTab(self.notebook)
@@ -194,6 +200,8 @@ class MainWindow(TkinterDnD.Tk):
         self.notebook.add(self.photo_tab, text="Resize Photo")
         self.notebook.add(self.reduce_tab, text="Resize Video")
         self.notebook.add(self.split_tab, text="Split Video")
+        self.passport_tab = PassportTab(self.notebook)
+        self.notebook.add(self.passport_tab, text="Passport Photo")
 
         self._paint_bar()
         self.refresh_plan()
@@ -270,7 +278,7 @@ class MainWindow(TkinterDnD.Tk):
         LicenceDialog(self, on_changed=self.refresh_plan)
 
     def refresh_plan(self):
-        """Top-bar plan text and the PRO mark on the Split Video tab."""
+        """Top-bar plan text and the PRO mark on the two Pro tabs."""
         st = license_mod.status()
         if st["plan"] == "pro":
             text = "Pro"
@@ -281,7 +289,10 @@ class MainWindow(TkinterDnD.Tk):
             text = "Free version"
         self._plan_text = text
         self._draw_plan()
-        self.notebook.tab(self.split_tab, text="Split Video" if st["plan"] == "pro" else "Split Video  (Pro)")
+        mark = "" if st["plan"] == "pro" else " (Pro)"
+        self.notebook.tab(self.split_tab, text="Split Video" + mark)
+        self.notebook.tab(self.passport_tab, text="Passport Photo" + mark)
+        self.passport_tab.refresh_plan()
 
     # --- updates -----------------------------------------------------------------
 
@@ -307,7 +318,7 @@ class MainWindow(TkinterDnD.Tk):
             )
 
     def _on_close(self):
-        busy = [tab for tab in (self.photo_tab, self.reduce_tab, self.split_tab) if tab._busy]
+        busy = [tab for tab in (self.photo_tab, self.reduce_tab, self.split_tab, self.passport_tab) if tab._busy]
         if busy:
             QuestionDialog(self, "Still working",
                            "A file is still being made. Stop it and close the program?\n"

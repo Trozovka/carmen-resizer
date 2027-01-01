@@ -1,9 +1,8 @@
 """
 Finds the ffmpeg/ffprobe binaries to use.
 
-In the packaged Windows .exe, ffmpeg.exe/ffprobe.exe are bundled directly
-inside the PyInstaller onefile bundle and extracted next to the running
-app at startup (sys._MEIPASS). In development (this repo, on Linux/WSL),
+In the installed Windows program, ffmpeg.exe and ffprobe.exe lie in the
+program's own parts folder (sys._MEIPASS, the folder "_internal"). In development (this repo, on Linux/WSL),
 a static Linux ffmpeg/ffprobe pair lives in .devtools/bin/ and is used
 instead so the app can actually be run and tested without Windows.
 """
@@ -19,7 +18,7 @@ def _project_root() -> Path:
 
 def _bundled_dir() -> Path:
     if getattr(sys, "frozen", False):
-        # PyInstaller onefile extracts bundled binaries here at runtime.
+        # The folder of the packed program's parts ("_internal").
         return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
     return _project_root()
 

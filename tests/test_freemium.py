@@ -138,7 +138,7 @@ def test_second_copy_that_cannot_be_written_never_costs_the_trial(tmp_path, monk
 
 def test_buy_link_and_price():
     assert license_mod.BUY_URL == "https://captainmunar.com/carmen/#buy"
-    assert license_mod.PRO_PRICE_TEXT == "USD 8, one payment"
+    assert license_mod.PRO_PRICE_TEXT == "USD 12, one payment"
 
 
 def test_suggestion_mail_goes_to_the_public_address():

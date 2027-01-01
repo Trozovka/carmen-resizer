@@ -20,15 +20,15 @@ REPO = Path(__file__).resolve().parent.parent
 
 def test_name_and_version():
     assert APP_NAME == "Carmen Resizer"
-    assert APP_VERSION == "1.6.0"
+    assert APP_VERSION == "1.7.0"
 
 
 def test_version_is_the_same_everywhere_it_is_written():
     info = (REPO / "version_info.txt").read_text(encoding="utf-8")
-    assert "filevers=(1, 6, 0, 0)" in info and "prodvers=(1, 6, 0, 0)" in info
-    assert info.count("u'1.6.0.0'") == 2
+    assert "filevers=(1, 7, 0, 0)" in info and "prodvers=(1, 7, 0, 0)" in info
+    assert info.count("u'1.7.0.0'") == 2
     iss = (REPO / "installer.iss").read_text(encoding="utf-8")
-    assert "AppVersion=1.6.0" in iss and "VersionInfoVersion=1.6.0" in iss
+    assert "AppVersion=1.7.0" in iss and "VersionInfoVersion=1.7.0" in iss
     settings_lines = "\n".join(ln for ln in iss.splitlines() if not ln.startswith(";"))
     assert "1.2.0" not in info and "1.2.0" not in settings_lines
 
@@ -312,7 +312,7 @@ def test_top_bar_shows_the_logo_and_the_gear_stays_top_right(main_window):
     assert win.winfo_rootx() + win.winfo_width() - gear_right <= theme.px(12)
     # nothing in the bar lies over the logo
     assert win.title_lbl.winfo_rootx() + win.title_lbl.winfo_width() <= win.plan_btn.winfo_rootx()
-    assert [win.notebook.tab(i, "text").split("  ")[0] for i in range(3)] == ["Resize Photo", "Resize Video", "Split Video"]
+    assert [win.notebook.tab(i, "text").split(" (")[0] for i in range(3)] == ["Resize Photo", "Resize Video", "Split Video"]
     labels = [text for text, _ in win.menu_items()]
     assert len(labels) == 5 and not [t for t in labels if "Day" in t or "Night" in t]
 
@@ -324,7 +324,7 @@ def test_about_shows_the_light_logo_and_the_new_name(main_window, monkeypatch):
     assert d.title() == "About Carmen Resizer"
     assert d.logo_lbl.cget("image")
     texts = [w.cget("text") for w in d.body.winfo_children() if w.winfo_class() == "Label"]
-    assert "Version 1.6.0" in texts
+    assert "Version 1.7.0" in texts
     assert not [t for t in texts if "Simple" in t or "Kantan" in t]
     assert "Open source, GPLv3." in texts
     opened = []
@@ -344,3 +344,12 @@ def test_licence_file_is_gplv3_and_goes_into_the_installer():
         encoding="utf-8")
     readme = (REPO / "README.md").read_text(encoding="utf-8")
     assert "GPLv3" in readme and "closed-source" not in readme and "closed source" not in readme
+
+
+def test_passport_photo_is_the_fourth_tab_with_the_pro_mark_in_free(main_window, monkeypatch):
+    win = main_window
+    assert win.notebook.tab(3, "text").split(" (")[0] == "Passport Photo"
+    from app import license as license_mod
+    monkeypatch.setattr(license_mod, "status", lambda: {"plan": "free", "trial_days_left": 0})
+    win.refresh_plan()
+    assert win.notebook.tab(3, "text") == "Passport Photo (Pro)" and win.notebook.tab(2, "text") == "Split Video (Pro)"

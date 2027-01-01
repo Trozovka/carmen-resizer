@@ -74,13 +74,15 @@ class VideoTab(BaseTab):
 
     # --- work for worker threads (no widget is touched in these) ----------
 
-    def _grab_frame(self, path: str, timestamp: float):
-        """One frame of the video as a picture. Runs ffmpeg: worker thread."""
+    def _grab_frame(self, path: str, timestamp: float, info: video_mod.VideoInfo | None):
+        """One frame of the video as a picture, in the colours the new
+        file will have. Runs ffmpeg: worker thread."""
         fd, tmp_path = tempfile.mkstemp(suffix=".jpg")
         os.close(fd)
         register_temp_file(tmp_path)
         try:
-            video_mod.extract_frame_at(self.ffmpeg, path, tmp_path, timestamp)
+            hdr = video_mod.hdr_to_convert(self.ffmpeg, info) if info else None
+            video_mod.extract_frame_at(self.ffmpeg, path, tmp_path, timestamp, hdr)
             return load_image(tmp_path)
         finally:
             try:
@@ -97,7 +99,7 @@ class VideoTab(BaseTab):
         info = video_mod.probe(self.ffprobe, path)
         timestamp = min(1.0, info.duration * 0.1) if info.duration > 0 else 0.0
         try:
-            img = self._grab_frame(path, timestamp)
+            img = self._grab_frame(path, timestamp, info)
             return info, img, make_preview(img), None
         except Exception as e:
             return info, None, None, str(e)
@@ -186,7 +188,8 @@ class VideoTab(BaseTab):
         if path is None:
             return
         if self.player is None:
-            self.player = VideoPlayer(path, rotation=self.info.rotation if self.info else 0)
+            self.player = VideoPlayer(path, fps=self.info.fps if self.info else None,
+                                      hdr=video_mod.hdr_to_convert(self.ffmpeg, self.info) if self.info else None)
             if not self.player.open():
                 messagebox.showerror("Cannot play video", "This video could not be opened for playing.")
                 self.player = None
@@ -194,17 +197,25 @@ class VideoTab(BaseTab):
         self.play_btn.config(text="Pause")
         player = self.player
         crop = self.crop_box_original
+        # ffmpeg cuts the frame to the crop box and reduces it, so only
+        # the small picture for the screen comes over. The real size of
+        # the (cut) frame is worked out here.
+        real_size = (self.info.display_width, self.info.display_height) if self.info else None
+        box = None
+        if crop is not None and real_size:
+            cut = ImgCropBox(crop.left, crop.top, crop.right, crop.bottom).normalized(*real_size)
+            if not cut.is_degenerate():
+                box = (cut.left, cut.top, cut.right, cut.bottom)
+                real_size = (cut.right - cut.left, cut.bottom - cut.top)
 
         def on_frame(img):
-            # PLAYER THREAD. Cut and reduce the frame here, then hand it
-            # over; only the newest waiting frame is drawn.
-            if crop is not None:
-                img = crop_image(img, ImgCropBox(crop.left, crop.top, crop.right, crop.bottom))
-            real_size = img.size
+            # PLAYER THREAD. Hand the frame over; only the newest
+            # waiting frame is drawn.
             self.ui.post_latest("frame", self._show_player_frame, player, make_preview(img, PLAY_FRAME_MAX_PX),
-                                real_size)
+                                real_size or img.size)
 
-        player.play(on_frame=on_frame, on_finished=lambda: self.ui.post(self._on_player_finished, player))
+        player.play(on_frame=on_frame, on_finished=lambda: self.ui.post(self._on_player_finished, player),
+                    crop=box, max_px=PLAY_FRAME_MAX_PX if real_size else None)
 
     def _show_player_frame(self, player, img, real_size):
         if player is self.player and player.is_playing:

@@ -73,7 +73,7 @@ TRIAL_FILENAME = "trial.json"
 TRIAL_COPY_FOLDER_SUFFIX = "-first-start"
 TRIAL_COPY_FILENAME = "first-start.json"
 BUY_URL = "https://captainmunar.com/carmen/#buy"
-PRO_PRICE_TEXT = "USD 8, one payment"
+PRO_PRICE_TEXT = "USD 12, one payment"
 
 # The licence server's name for this program, and the first two letters
 # of its shop keys.

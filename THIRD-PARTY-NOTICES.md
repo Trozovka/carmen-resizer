@@ -8,22 +8,23 @@ Questions: hello@captainmunar.com
 
 ## FFmpeg (ffmpeg.exe, ffprobe.exe)
 
-- Used for: reading, reducing and splitting videos. The two programs
-  are separate files in the install folder. The app starts them as
+- Used for: reading, reducing and splitting videos, and showing the
+  video preview when you press Play. The two programs are separate
+  files in the install folder (in `_internal`). The app starts them as
   separate programs.
-- Version: FFmpeg 9.1, release branch (n9.1-7-gb19b76de55), 64-bit
-  Windows, GPL build.
-- Built by: BtbN, https://github.com/BtbN/FFmpeg-Builds , build
-  `autobuild-2026-11-30-12-45`, file
-  `ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip`.
-- Licence: GNU General Public License, version 3 or later. This build
-  includes GPL parts such as x264 and x265. The full licence text is in
+- Version: FFmpeg 9.1, 64-bit Windows, GPL v3, "essentials" release
+  build.
+- Built by: Gyan Doshi, https://www.gyan.dev/ffmpeg/builds/ , file
+  `ffmpeg-9.1-essentials_build.zip` (also at
+  https://github.com/GyanD/codexffmpeg/releases/tag/9.1 ).
+- Licence: GNU General Public License, version 3. This build includes
+  GPL parts such as x264 and x265. The full licence text is in
   `FFMPEG-LICENSE.txt` in the install folder and at
   https://www.gnu.org/licenses/gpl-3.0.html
 - Where its source is: https://git.ffmpeg.org/ffmpeg.git (also
-  https://github.com/FFmpeg/FFmpeg ), commit `b19b76de55`. The build
-  scripts, with the sources of the libraries built into it, are in
-  https://github.com/BtbN/FFmpeg-Builds at the build named above.
+  https://github.com/FFmpeg/FFmpeg ), commit `74e4393595`. The sources
+  of the libraries built into it are listed by the builder at
+  https://www.gyan.dev/ffmpeg/builds/ (README of the build).
   If you cannot get the source there, write to hello@captainmunar.com
   and it will be sent to you.
 - FFmpeg is a trademark of Fabrice Bellard. This app is not made or
@@ -34,18 +35,6 @@ Questions: hello@captainmunar.com
   FFmpeg comes from the system under its own licence (GPL for the
   Ubuntu build); its source is offered by the Linux system
   (`apt source ffmpeg`).
-
-## OpenCV (opencv-python-headless 5.0.0.93)
-
-- Used for: showing the video preview when you press Play.
-- Licence: Apache License 2.0. https://www.apache.org/licenses/LICENSE-2.0
-- Source: https://github.com/opencv/opencv and
-  https://github.com/opencv/opencv-python
-- The OpenCV package carries its own copy of FFmpeg libraries, built
-  under the LGPL 2.1 or later, and other libraries. Their notices are
-  in the file `LICENSE-3RD-PARTY.txt` of that package:
-  https://github.com/opencv/opencv-python/blob/4.x/LICENSE-3RD-PARTY.txt
-- It needs NumPy (BSD 3-Clause licence), https://github.com/numpy/numpy
 
 ## Pillow (13.0.0)
 

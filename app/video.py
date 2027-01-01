@@ -23,6 +23,7 @@ import tempfile
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 from app.debug_log import get_logger
@@ -56,6 +57,14 @@ MIN_PART_SECONDS = 1.0
 MANY_PARTS = 20
 
 
+@dataclass(frozen=True)
+class Hdr:
+    """How the picture of an HDR video is stored (see read_hdr)."""
+    transfer: str            # "arib-std-b67" (HLG) or "smpte2084" (PQ, HDR10)
+    matrix: str              # "bt2020nc" or "bt2020c"
+    peak_nits: float         # the brightest light in the video
+
+
 @dataclass
 class VideoInfo:
     duration: float          # seconds
@@ -69,6 +78,7 @@ class VideoInfo:
     creation_time: str | None = None  # when it was filmed (UTC), None when the file does not say
     video_kbps: int = 0      # bitrate of the picture in the file, 0 when unknown
     file_bytes: int = 0      # size of the file
+    hdr: Hdr | None = None   # None: a normal video, or HDR that cannot be read with certainty
 
 
 @dataclass
@@ -136,6 +146,87 @@ def extract_rotation(video_stream: dict) -> int:
     if rotation < 0:
         rotation += 360
     return rotation
+
+
+# --- HDR video to normal colours ------------------------------------------
+#
+# A phone stores HDR in 10 bits with its own brightness curve (HLG on an
+# iPhone, PQ on others) and wide colours. Put into a normal 8-bit file as
+# it is, it looks pale on a screen that does not know HDR. So the picture
+# is turned into light, brought into the range of a normal screen and
+# stored with the normal (BT.709) curve, colours and marks.
+
+HDR_WHITE_NITS = 203.0        # white paper in HDR video (ITU-R BT.2408): becomes the white of normal video
+HDR_USUAL_PEAK_NITS = 1000.0  # the brightest light of HLG, and of PQ when the file does not say
+_TONE_KNEE = 0.3              # darker than this (part of white) keeps its brightness; lights above are pressed together
+# Dolby Vision over a base: which base its number promises. Number 0 has no base that can be shown alone.
+_DOVI_BASE = {1: "smpte2084", 4: "arib-std-b67", 6: "smpte2084"}
+
+
+def _ratio(value) -> float:
+    """"10000000/10000" or 1000 as a number; 0.0 when it cannot be read."""
+    try:
+        a, _, b = str(value).partition("/")
+        return float(a) / float(b or 1)
+    except (ValueError, ZeroDivisionError):
+        return 0.0
+
+
+def read_hdr(stream: dict) -> Hdr | None:
+    """HDR as the file itself marks it. None when it is a normal video,
+    or when a mark is missing or does not fit the others: then nothing
+    is guessed and the video is treated like a normal one."""
+    transfer, matrix = stream.get("color_transfer"), stream.get("color_space")
+    if transfer not in ("arib-std-b67", "smpte2084"):
+        return None
+    if stream.get("color_primaries") != "bt2020" or matrix not in ("bt2020nc", "bt2020c"):
+        return None
+    brightest = mastered = 0.0
+    for side in stream.get("side_data_list") or []:
+        if "dv_bl_signal_compatibility_id" in side and _DOVI_BASE.get(side["dv_bl_signal_compatibility_id"]) != transfer:
+            return None
+        brightest = _ratio(side.get("max_content", 0)) or brightest
+        mastered = _ratio(side.get("max_luminance", 0)) or mastered
+    peak = HDR_USUAL_PEAK_NITS
+    if transfer == "smpte2084" and (brightest or mastered) > 0:
+        peak = min(10000.0, max(400.0, brightest or mastered))
+    return Hdr(transfer, matrix, peak)
+
+
+@lru_cache(maxsize=4)
+def _has_hdr_filters(ffmpeg_path: str) -> bool:
+    """The ffmpeg in the Windows program has both filters. The Linux
+    program uses the ffmpeg of the system, which may lack them."""
+    try:
+        out = subprocess.run([ffmpeg_path, "-hide_banner", "-filters"], capture_output=True, text=True,
+                             timeout=30, **_no_window_kwargs()).stdout
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    names = {line.split()[1] for line in out.splitlines() if len(line.split()) > 2}
+    return {"zscale", "tonemap"} <= names
+
+
+def hdr_to_convert(ffmpeg_path: str, info: VideoInfo) -> Hdr | None:
+    """What to give as `hdr` to the commands below: None for a normal video."""
+    return info.hdr if info.hdr is not None and _has_hdr_filters(ffmpeg_path) else None
+
+
+def hdr_filters(hdr: Hdr) -> list[str]:
+    """ffmpeg filters that turn the HDR picture into a normal one. They
+    work in light, pixel by pixel, which takes time: put them after the
+    filters that make the picture smaller."""
+    return [
+        f"zscale=tin={hdr.transfer}:pin=bt2020:min={hdr.matrix}:t=linear:p=bt709:npl={HDR_WHITE_NITS:g}",
+        "format=gbrpf32le",
+        f"tonemap=mobius:param={_TONE_KNEE:g}:peak={hdr.peak_nits / HDR_WHITE_NITS:.3f}:desat=0",
+        "zscale=p=bt709:t=bt709:m=bt709:r=tv",
+        "format=yuv420p",
+        "sidedata=mode=delete",   # the HDR notes that came with each frame
+    ]
+
+
+_NORMAL_COLOUR_MARKS = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+                        "-color_range", "tv"]
 
 
 def filming_time(format_tags: dict) -> str | None:
@@ -243,6 +334,7 @@ def probe(ffprobe_path: str, path: str) -> VideoInfo:
         creation_time=filming_time(data.get("format", {}).get("tags")),
         video_kbps=video_kbps,
         file_bytes=file_bytes,
+        hdr=read_hdr(video_stream),
     )
 
 
@@ -253,7 +345,8 @@ def _kbps(bits_per_second) -> int:
         return 0
 
 
-def extract_frame_at(ffmpeg_path: str, input_path: str, out_image_path: str, timestamp: float) -> None:
+def extract_frame_at(ffmpeg_path: str, input_path: str, out_image_path: str, timestamp: float,
+                     hdr: Hdr | None = None) -> None:
     """Grabs one frame at an exact timestamp, correctly oriented (ffmpeg's
     default auto-rotate applies the same rotation metadata the encode
     step will). Shared by the initial preview grab and by trim-handle
@@ -264,6 +357,7 @@ def extract_frame_at(ffmpeg_path: str, input_path: str, out_image_path: str, tim
         "-ss", f"{max(0.0, timestamp):.3f}",
         "-i", input_path,
         "-frames:v", "1",
+        *(["-vf", ",".join(hdr_filters(hdr))] if hdr else []),
         "-q:v", "2",
         out_image_path,
     ]
@@ -418,8 +512,11 @@ def build_reduce_command(ffmpeg_path: str, input_path: str, output_path: str, vi
 
 def build_split_segment_command(ffmpeg_path: str, input_path: str, output_path: str, start_s: float,
                                  duration_s: float, video_kbps: int, audio_kbps: int, has_audio: bool,
-                                 crop_box: CropBox | None = None, creation_time: str | None = None) -> list[str]:
+                                 crop_box: CropBox | None = None, creation_time: str | None = None,
+                                 hdr: Hdr | None = None) -> list[str]:
     filters = _build_filters(crop_box, resolution_label=None)
+    if hdr:
+        filters += hdr_filters(hdr)
 
     cmd = [ffmpeg_path, "-y", "-ss", f"{start_s:.3f}", "-i", input_path, "-t", f"{duration_s:.3f}"]
     if filters:
@@ -429,6 +526,8 @@ def build_split_segment_command(ffmpeg_path: str, input_path: str, output_path: 
         "-pix_fmt", "yuv420p",
         "-force_key_frames", "expr:eq(n,0)",  # belt-and-suspenders: frame 0 of every segment is a keyframe
     ]
+    if hdr:
+        cmd += _NORMAL_COLOUR_MARKS
     if has_audio:
         cmd += ["-c:a", "aac", "-b:a", f"{audio_kbps}k"]
     else:
@@ -706,8 +805,8 @@ def too_long_message(limit_mb: float, duration_s: float, has_audio: bool, width:
 
 def build_fit_commands(ffmpeg_path: str, input_path: str, output_path: str, plan: dict, passlog: str,
                        crop_box: CropBox | None = None, trim_start: float = 0.0,
-                       trim_duration: float | None = None,
-                       creation_time: str | None = None) -> tuple[list[str], list[str]]:
+                       trim_duration: float | None = None, creation_time: str | None = None,
+                       hdr: Hdr | None = None) -> tuple[list[str], list[str]]:
     """The two ffmpeg commands (first pass, second pass) for a plan of plan_fit."""
     filters = []
     if crop_box and not crop_box.is_degenerate():
@@ -715,6 +814,8 @@ def build_fit_commands(ffmpeg_path: str, input_path: str, output_path: str, plan
     if plan.get("fps"):
         filters.append(f"fps={plan['fps']:g}")
     filters.append(f"scale={plan['width']}:{plan['height']}:flags=lanczos")
+    if hdr:
+        filters += hdr_filters(hdr)
 
     common = [ffmpeg_path, "-y"]
     if trim_start > 0:
@@ -724,6 +825,8 @@ def build_fit_commands(ffmpeg_path: str, input_path: str, output_path: str, plan
         common += ["-t", f"{trim_duration:.3f}"]
     common += ["-vf", ",".join(filters), "-c:v", "libx264", "-preset", "medium",
                "-b:v", f"{plan['video_kbps']}k", "-pix_fmt", "yuv420p", "-passlogfile:v", passlog]
+    if hdr:
+        common += _NORMAL_COLOUR_MARKS
     # ":v": the pass belongs to the picture only. Without it newer ffmpeg
     # looks for a pass file of the sound too and stops.
     first = common + ["-pass:v", "1", "-an", "-f", "null", os.devnull]
@@ -740,10 +843,11 @@ def build_fit_commands(ffmpeg_path: str, input_path: str, output_path: str, plan
 def fit_video(ffmpeg_path: str, input_path: str, output_path: str, plan: dict, target_mb: float,
               duration_s: float, on_progress=None, crop_box: CropBox | None = None,
               trim_start: float = 0.0, trim_duration: float | None = None,
-              creation_time: str | None = None, stop_event=None) -> dict:
+              creation_time: str | None = None, stop_event=None, hdr: Hdr | None = None) -> dict:
     """Encodes to output_path with two passes and measures the result.
     The new file keeps the filming date (creation_time) and no other tag
-    of the original, so no GPS position.
+    of the original, so no GPS position. With `hdr` the picture is turned
+    into normal colours.
     A file over target_mb is done once more with a lower bitrate.
     on_progress(percent, again) - again is True in the second run.
     Returns size_bytes, under (True when at or under the size), runs,
@@ -756,7 +860,7 @@ def fit_video(ffmpeg_path: str, input_path: str, output_path: str, plan: dict, t
             again = run == 2
             first, second = build_fit_commands(
                 ffmpeg_path, input_path, output_path, dict(plan, video_kbps=video_kbps),
-                os.path.join(work_dir, "pass"), crop_box, trim_start, trim_duration, creation_time)
+                os.path.join(work_dir, "pass"), crop_box, trim_start, trim_duration, creation_time, hdr)
 
             def half(offset, again=again):
                 if on_progress is None:

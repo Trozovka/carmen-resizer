@@ -28,31 +28,30 @@ jobs:
           pip install pyinstaller
 
       - name: Sanity-check dependencies import cleanly on Windows
-        # Catches a bad/incompatible wheel (opencv-python-headless,
-        # tkinterdnd2) here, in plain CI logs, rather than only
+        # Catches a bad/incompatible wheel (tkinterdnd2) here, in plain CI logs, rather than only
         # discovering it later as a silent failure inside the packaged
         # .exe (which this CI runner has no display to actually launch
         # and click through).
         run: |
-          python -c "import cv2; print('cv2 OK', cv2.__version__)"
           python -c "import tkinterdnd2; print('tkinterdnd2 OK')"
           python -c "import PIL; print('Pillow OK', PIL.__version__)"
 
-      - name: Download static ffmpeg.exe / ffprobe.exe (Windows build)
-        # Pinned, so the same source always gives the same program.
-        # FFmpeg 9.1 (release branch, n9.1-7-gb19b76de55), GPL build for
-        # 64-bit Windows, from BtbN/FFmpeg-Builds, build of 2026-11-30.
-        # Before: "master latest", which was a different ffmpeg every day.
-        # BtbN keeps the last build of each month for about two years. To
-        # move to a newer one, change the three values below together and
-        # the ffmpeg lines in THIRD-PARTY-NOTICES.md.
+      - name: Download ffmpeg.exe / ffprobe.exe (Windows build)
+        # The "essentials" release build of FFmpeg 9.1 for 64-bit
+        # Windows from gyan.dev (the builder named on ffmpeg.org's own
+        # download page), GPL v3. A fixed release, pinned by the SHA-256
+        # published at https://www.gyan.dev/ffmpeg/builds/ . Two static
+        # programs of 110 MB that are nearly the same file: the installer
+        # stores the second one as a copy of the first (installer.iss).
+        # To move to a newer release, change the three values below
+        # together and the ffmpeg lines in THIRD-PARTY-NOTICES.md.
         shell: pwsh
         env:
-          FFMPEG_TAG: autobuild-2026-11-30-12-45
-          FFMPEG_ZIP: ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip
-          FFMPEG_SHA256: 9eed0a1d7afe36f2ecb44c03104a545c62ef87cc017f7d862ea18bffe0204a14
+          FFMPEG_TAG: "9.1"
+          FFMPEG_ZIP: ffmpeg-9.1-essentials_build.zip
+          FFMPEG_SHA256: b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd
         run: |
-          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/$env:FFMPEG_TAG/$env:FFMPEG_ZIP" -OutFile "ffmpeg.zip"
+          Invoke-WebRequest -Uri "https://github.com/GyanD/codexffmpeg/releases/download/$env:FFMPEG_TAG/$env:FFMPEG_ZIP" -OutFile "ffmpeg.zip"
           $hash = (Get-FileHash -Path "ffmpeg.zip" -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne $env:FFMPEG_SHA256) { throw "ffmpeg.zip has an unexpected SHA-256: $hash" }
           Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_extracted"
@@ -60,7 +59,7 @@ jobs:
           Copy-Item "$($binDir.FullName)\bin\ffmpeg.exe" -Destination "."
           Copy-Item "$($binDir.FullName)\bin\ffprobe.exe" -Destination "."
           # The licence text that comes with this ffmpeg build goes into the installer.
-          Copy-Item "$($binDir.FullName)\LICENSE.txt" -Destination "FFMPEG-LICENSE.txt"
+          Copy-Item "$($binDir.FullName)\LICENSE" -Destination "FFMPEG-LICENSE.txt"
           Remove-Item "ffmpeg.zip", "ffmpeg_extracted" -Recurse -Force
 
       - name: Build .exe with PyInstaller
@@ -74,6 +73,9 @@ jobs:
           # --onedir (not --onefile): a onefile build unpacks the whole
           # bundle (ffmpeg included) to a temp folder on EVERY start,
           # which made the app very slow to open.
+          # --exclude-module numpy: Pillow can work with NumPy when it is
+          # there, and PyInstaller would pack its 28 MB for that alone.
+          # The app never uses it (tests/test_video_player.py checks).
           pyinstaller --onedir --noconsole --name "CarmenResizer" `
             --icon assets\carmen.ico `
             --version-file version_info.txt `
@@ -82,8 +84,13 @@ jobs:
             --add-data "assets\fonts;assets\fonts" `
             --add-data "assets\carmen.ico;assets" `
             --add-data "assets\logo\*.png;assets\logo" `
+            --add-data "assets\passport_documents.json;assets" `
             --collect-all tkinterdnd2 `
+            --exclude-module numpy `
             main.py
+
+      - name: Check the built folder (data files inside, no NumPy)
+        run: python tools/check_package.py dist/CarmenResizer
 
       - name: Build installer with Inno Setup
         shell: pwsh

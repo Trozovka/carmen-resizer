@@ -315,6 +315,8 @@ def apply(root) -> None:
           lightcolor=[("disabled", DISABLED_BG), ("pressed", LINE), ("active", HOVER)],
           darkcolor=[("disabled", DISABLED_BG), ("pressed", LINE), ("active", HOVER)],
           foreground=[("disabled", DISABLED_FG)])
+    # Small steps (move, zoom) in a narrow block beside the photo.
+    s.configure("Small.TButton", padding=(px(4), px(4)))
     # The one main action of a screen: teal.
     s.configure("Accent.TButton", background=TEAL, foreground=ON_TEAL, bordercolor=TEAL, lightcolor=TEAL,
                 darkcolor=TEAL, font=font(SIZE_BASE, bold=True), padding=(px(22), px(6)))
@@ -331,15 +333,15 @@ def apply(root) -> None:
           lightcolor=[("disabled", DISABLED_BG)], darkcolor=[("disabled", DISABLED_BG)],
           bordercolor=[("disabled", LINE)], foreground=[("disabled", DISABLED_FG)])
 
-    # Tabs: all the same size, no boxes. The open tab takes the page
-    # colour and teal bold text.
+    # Tabs: no boxes, and narrow enough that the four titles fit the
+    # smallest window. The open tab takes the page colour and teal bold text.
     s.configure("TNotebook", background=SURFACE, borderwidth=0, tabmargins=(px(12), px(6), px(12), 0),
                 bordercolor=SURFACE, lightcolor=SURFACE, darkcolor=SURFACE)
-    s.configure("TNotebook.Tab", background=SURFACE, foreground=TEXT, padding=(px(18), px(8)),
+    s.configure("TNotebook.Tab", background=SURFACE, foreground=TEXT, padding=(px(8), px(8)),
                 borderwidth=0, font=font(SIZE_TAB), bordercolor=SURFACE, lightcolor=SURFACE, darkcolor=SURFACE)
     s.map("TNotebook.Tab", background=[("selected", BG), ("active", HOVER)],
           foreground=[("selected", TEAL)], font=[("selected", font(SIZE_TAB, bold=True))],
-          padding=[("selected", (px(18), px(8)))], expand=[("selected", (0, 0, 0, 0))],
+          padding=[("selected", (px(8), px(8)))], expand=[("selected", (0, 0, 0, 0))],
           bordercolor=[("selected", BG)], lightcolor=[("selected", BG)], darkcolor=[("selected", BG)])
 
     s.configure("TEntry", fieldbackground=SURFACE, foreground=TEXT, bordercolor=LINE, lightcolor=SURFACE,

@@ -1,5 +1,7 @@
 # Carmen Resizer
 
+Photo and video resizer. Passport, visa and ID photo maker.
+
 A Windows program that makes photos and videos smaller, down to the file
 size you ask for in MB. It also crops, trims and splits videos. It works
 on your own computer. Nothing is uploaded, there is no account and no
@@ -20,7 +22,7 @@ The installer is under
 [Releases](https://github.com/Trozovka/carmen-resizer/releases/latest).
 The licence text is in the file [LICENSE](LICENSE). Pro is bought on
 [captainmunar.com/carmen](https://captainmunar.com/carmen/#buy) (PayPal,
-USD 8, one payment).
+USD 12, one payment).
 
 Website: [captainmunar.com](https://captainmunar.com). Email:
 hello@captainmunar.com. GitHub: [github.com/Trozovka](https://github.com/Trozovka).
@@ -28,7 +30,7 @@ hello@captainmunar.com. GitHub: [github.com/Trozovka](https://github.com/Trozovk
 ## How to use it
 
 1. Run `CarmenResizerSetup.exe` and start Carmen Resizer.
-2. Pick a tab: Resize Photo, Resize Video or Split Video.
+2. Pick a tab: Resize Photo, Resize Video, Split Video or Passport Photo.
 3. Drag a file into the box, or press the Choose button in it.
 4. Type the size you want in MB and press Resize (or Split). For a
    video, pick 3, 6, 10 or 25 MB under "Size", or type another number.
@@ -42,7 +44,7 @@ hello@captainmunar.com. GitHub: [github.com/Trozovka](https://github.com/Trozovk
 
 ## What it does
 
-Three tabs in one window: Resize Photo, Resize Video, Split Video.
+Four tabs in one window: Resize Photo, Resize Video, Split Video, Passport Photo.
 
 - **Resize Photo.** Pick one photo, or many at once. Each photo is made
   smaller to the size in MB you typed ("Target size" is the plain size of the file).
@@ -75,6 +77,9 @@ Three tabs in one window: Resize Photo, Resize Video, Split Video.
   size that would work and how many parts Split Video would make. A
   progress bar shows the real progress of ffmpeg. With many files it
   also says which file is running.
+  HDR video of a newer phone (HLG or HDR10) is turned into normal
+  colours, in Split Video too, so it does not look pale on an older
+  phone or a ship's computer. A normal video is not touched by this.
 - **Split Video (Pro).** Cuts one video into a number of equal parts, or
   into parts of about a size in MB. Only one of the two can be chosen at
   a time. Every part is encoded again, so the cuts are exact, at the
@@ -131,13 +136,90 @@ larger size or fewer photos will do.
 **Works offline.** No internet is needed to work on files. It is needed
 once to check a Pro key, and for the update check.
 
+## Passport, visa and seaman's book photo (Pro)
+
+For seafarers who need a photo for a visa, a passport or a seaman's
+book: the right photo size in mm, the right head height, a file for
+upload and a sheet to print.
+
+1. Open the Passport Photo tab. Choose one photo (JPG or PNG), taken
+   straight from the front against a plain light wall.
+2. Choose the document. The tab shows its size, head height,
+   background, the rule for an uploaded file, and the page of the
+   authority where this was read, with the month it was checked.
+   For an ID photo choose one of the ID photo sizes: 1 x 1 inch,
+   2 x 2 inch, or passport size 35 x 45 mm. These are common sizes
+   without rules of an authority: ask the office that wants the photo
+   for its own rules.
+   For any other document choose "Own size" and type the width and
+   height in mm (and the head height, if the document names one).
+   Philippine passport: the photo is taken at the office.
+3. Drag the photo and turn the mouse wheel to zoom at the pointer, until the top of
+   the head is on the top line and the chin is between the two lower
+   lines. The buttons beside the photo and the arrow keys move in small
+   steps. A larger window shows a larger photo. The frame
+   is always filled. The tab says where the head is measured from: for
+   the United States visa from the top of the hair, for the United
+   States passport from the top of the head, not the hair. The United
+   States visa also has two dotted lines for the eyes.
+4. Choose the sheet, 10 x 15 cm (4 x 6 in) or A4, and press Make Photo.
+
+You get, in a folder "passport photo" beside the original:
+
+- the photo at the exact print size, 600 dpi, JPG;
+- a file for upload, where the document has a rule for it (pixel size
+  and KB). If the photo cannot be made to fit, the program says so;
+- a print sheet at 300 dpi with as many copies as fit, with thin cut
+  marks. Print it at 100 % (no "fit to page") at a photo shop or on
+  the ship's printer, and measure the print with a ruler.
+
+Australia does not take a print from an inkjet printer: it must be a
+dye sublimation print on glossy paper of 200 gsm or more. The tab shows
+this when you choose the Australia passport.
+
+For the upload of a United States visa photo, go by the limits on the
+form itself: the program makes no upload file for it.
+
+The picture itself is not changed: no new background, no retouching,
+because authorities refuse edited photos. A photo with too few pixels
+for the size is refused, not enlarged. The files carry no GPS position
+and no camera details. The office that receives the photo decides
+whether it accepts it.
+
+**Why no ready-made uniform or background change?**
+Visa and passport offices want a true photo of you, not an edited one. A
+photo with a ready-made uniform, suit or other added clothing, or with a
+changed background, is an edited photo. It can be refused. A refused
+photo can mean a new appointment, a delayed visa or passport, and for a
+seafarer a missed joining date. So this tool only places, crops and
+sizes your own photo. Wear your own uniform, suit or shirt for real, and
+stand in front of a plain light wall. Several of the official pages
+named in the list say it in plain words: the photo must not be altered.
+
+Documents in the list (each with its official source in the program):
+Bahamas, Liberia, Marshall Islands and Panama seafarer documents,
+Singapore MPA Certificate of Endorsement, United Kingdom MCA seafarer
+documents, Canada visitor visa, China visa, Schengen visa (Germany),
+India visa, United States visa, Australia passport, Netherlands
+passport, United Kingdom passport, United States passport (printed
+photo, and the file of 600 x 600 to 1200 x 1200 pixels, 240 KB or
+less). Rules change: check the page named in the program before you send a photo.
+
+Keywords: 1x1 ID photo, 2x2 ID photo, passport size photo, ID photo
+maker, seaman's book photo, seafarer visa photo, passport photo
+size, visa photo size in mm, 35 x 45 mm photo, 2 x 2 inch photo, crew
+visa photo, US visa photo 2 x 2 inch, US passport photo 600 x 600
+pixels, Australia passport photo size, print passport photos on
+10 x 15 or A4.
+
 ## Free and Pro (one program)
 
 The program always opens. There is no key screen at the door.
 
 - **Free for good:** one photo or one video at a time: reduce to a size
   in MB, crop, trim.
-- **Pro:** many photos or many videos in one go, and Split Video.
+- **Pro:** many photos or many videos in one go, Split Video, and
+  Passport Photo.
 - **Trial:** every new install has all of Pro for 30 days, counted from
   the first start. After that a
   free user who picks several files gets the first one opened and a
@@ -180,6 +262,14 @@ email, press "Unlock Pro".
   name or email.
 - A Pro key bought for an earlier version works as before.
 - A licence problem never stops the program: it falls back to Free.
+
+## New in 1.7.0
+
+- **Passport Photo (Pro).** A new tab for visa, passport and seaman's book photos. Choose the document, put the head between the lines, and get the photo at print size, a file for upload where the document asks for one, and a print sheet with cut marks. Each document shows the official page its sizes come from. The picture itself is not changed.
+- In the list: seafarer documents of the Bahamas, Liberia, the Marshall Islands, Panama, Singapore (MPA) and the United Kingdom (MCA); visas for Canada, China, Schengen (Germany), India and the United States; passports of Australia, the Netherlands, the United Kingdom and the United States; and the ID photo sizes 1 x 1 inch, 2 x 2 inch and 35 x 45 mm.
+- United States: the visa photo is measured from the top of the hair and has lines for the eyes; the passport photo is measured from the top of the head. The passport file for upload is square, 600 to 1200 pixels, 240 KB or less.
+- Australia passport: the tab says that a print from an inkjet printer is refused.
+- HDR video of a newer phone is turned into normal colours. Before, the new file looked pale on many screens.
 
 ## New in 1.6.0
 
@@ -306,7 +396,8 @@ reads the entry of the older versions.
 ### Building the installer
 
 A Windows `.exe` cannot be built on Linux or WSL. Build on Windows with
-Python 3.12, with `ffmpeg.exe` and `ffprobe.exe` in the project folder:
+Python 3.12, with `ffmpeg.exe` and `ffprobe.exe` in the project folder
+(from the `bin` folder of the ffmpeg build named in the workflow):
 
 ```
 pip install -r requirements.txt pyinstaller
@@ -315,7 +406,8 @@ pyinstaller --noconfirm --onedir --noconsole --name "CarmenResizer" ^
   --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;." ^
   --add-data "assets\fonts;assets\fonts" --add-data "assets\carmen.ico;assets" ^
   --add-data "assets\logo\*.png;assets\logo" ^
-  --collect-all tkinterdnd2 main.py
+  --add-data "assets\passport_documents.json;assets" ^
+  --collect-all tkinterdnd2 --exclude-module numpy main.py
 iscc installer.iss
 ```
 
@@ -327,6 +419,9 @@ written in the workflow).
 - `--onedir`, not `--onefile`: a one-file program unpacks itself on
   every start and opens slowly.
 - `--collect-all tkinterdnd2` is needed, or drag and drop does nothing.
+- `--exclude-module numpy` keeps NumPy out (28 MB). The program does not
+  use it; without the switch it is packed only because Pillow can work
+  with it.
 - The installer keeps the AppId of the old program. Never change it. It
   makes the installer an update, not a second copy. `[InstallDelete]`
   removes the old program file and the old shortcuts.
@@ -358,9 +453,18 @@ worker threads. A worker never calls a widget and never calls `after()`.
 It puts the call into a queue (`app/gui/ui_queue.py`), and the window
 empties that queue on its own timer. Tests: `tests/test_ui_queue.py`.
 
-Play uses OpenCV to show frames (picture only). OpenCV does not turn
-phone videos the right way up by itself, so the frames are turned with
-the rotation value that the still preview already uses.
+Play shows frames that the app's own ffmpeg sends through a pipe
+(picture only), see `app/video_player.py`. ffmpeg turns phone videos the
+right way up itself, so a played frame is the same picture as the still
+preview. There is no OpenCV and no NumPy in the program since 1.7.0.
+
+HDR: `read_hdr` in `app/video.py` takes a video for HDR only when its
+curve (arib-std-b67 or smpte2084), BT.2020 colours and matrix are all
+marked, and a Dolby Vision file only when its base layer is that HDR.
+`hdr_filters` converts with zscale and tonemap (mobius, white at 203
+nits) after the picture was made smaller, and the file is marked bt709.
+An ffmpeg without these filters makes the video as it is. Tests with
+measured values: `tests/test_hdr_video.py`.
 
 ### Look and logo
 

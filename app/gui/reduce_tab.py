@@ -226,10 +226,10 @@ class ReduceVideoTab(VideoTab):
         self._scrub_running = True
         path = self.selected_paths[0]
         token = self._load_token
-        crop = self.crop_box_original
+        crop, info = self.crop_box_original, self.info
 
         def work():
-            frame = self._grab_frame(path, timestamp)
+            frame = self._grab_frame(path, timestamp, info)
             shown = frame
             if crop is not None:
                 from app.imaging import CropBox as ImgCropBox, crop_image
@@ -301,6 +301,7 @@ class ReduceVideoTab(VideoTab):
         job = dict(input_path=original_path, output_path=str(out_path), plan=plan,
                    target_mb=target_mb, duration_s=encode_duration,
                    crop_box=self.crop_box_original, creation_time=info.creation_time,
+                   hdr=video_mod.hdr_to_convert(self.ffmpeg, info),
                    trim_start=0.0 if full else trim_start, trim_duration=None if full else encode_duration)
 
         self.set_busy(True)
@@ -393,7 +394,8 @@ class ReduceVideoTab(VideoTab):
 
                 result = video_mod.fit_video(self.ffmpeg, path, str(out_path), plan, file_mb, info.duration,
                                              on_progress=on_progress, creation_time=info.creation_time,
-                                             stop_event=self._stop_event)
+                                             stop_event=self._stop_event,
+                                             hdr=video_mod.hdr_to_convert(self.ffmpeg, info))
                 record_output(out_path)
                 size_mb = result["size_bytes"] / 1024 / 1024
                 results.append((name, True, f"{size_text(size_mb)}, "

@@ -232,6 +232,7 @@ class SplitVideoTab(VideoTab):
                 self.ffmpeg, self.video_path, str(out_path), start_s=start, duration_s=duration,
                 video_kbps=kbps, audio_kbps=video_mod.DEFAULT_AUDIO_KBPS, has_audio=self.info.has_audio,
                 crop_box=crop_box, creation_time=self.info.creation_time,
+                hdr=video_mod.hdr_to_convert(self.ffmpeg, self.info),
             )
             jobs.append((cmd, duration, out_path))
 
