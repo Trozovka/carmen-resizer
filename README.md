@@ -2,9 +2,12 @@
 
 Photo and video resizer. Passport, visa and ID photo maker.
 
-A Windows program that makes photos and videos smaller, down to the file
-size you ask for in MB. It also crops, trims and splits videos. It works
-on your own computer. Nothing is uploaded, there is no account and no
+A program for Windows and Linux that makes photos and videos smaller, down
+to the file size in MB an email or a form allows. It crops photos and
+videos, trims a video and splits a long one into parts. It makes passport
+and visa photos, photos for seafarer's documents, and ID photos of
+1 x 1 inch, 2 x 2 inch and 35 x 45 mm, with a sheet to print. It works on
+your own computer. Nothing is uploaded, there is no account and no
 adware.
 
 Carmen Resizer is one of the Carmen Tools, the programs for land and
@@ -13,7 +16,8 @@ Earlier versions had another name.
 
 Keywords: photo resizer, video resizer, reduce video size, compress
 video to a size in MB, shrink photos for WhatsApp, crop video, trim video,
-split video into parts, offline, Windows, ffmpeg.
+split video into parts, video size for email, passport photo, visa photo,
+2x2 ID photo, offline, Windows, Linux, ffmpeg.
 
 **Open source under GPLv3, free to use with a paid Pro part.** The
 source code is in this repository,
@@ -29,7 +33,10 @@ hello@captainmunar.com. GitHub: [github.com/Trozovka](https://github.com/Trozovk
 
 ## How to use it
 
-1. Run `CarmenResizerSetup.exe` and start Carmen Resizer.
+1. Run `CarmenResizerSetup.exe` and start Carmen Resizer. On Linux
+   (64-bit) unpack `CarmenResizer-linux-x86_64.tar.gz` and run
+   `bash install.sh`; for videos it uses your system's FFmpeg
+   (`sudo apt install ffmpeg`).
 2. Pick a tab: Resize Photo, Resize Video, Split Video or Passport Photo.
 3. Drag a file into the box, or press the Choose button in it.
 4. Type the size you want in MB and press Resize (or Split). For a
@@ -217,9 +224,11 @@ pixels, Australia passport photo size, print passport photos on
 The program always opens. There is no key screen at the door.
 
 - **Free for good:** one photo or one video at a time: reduce to a size
-  in MB, crop, trim.
-- **Pro:** many photos or many videos in one go, Split Video, and
-  Passport Photo.
+  in MB, crop, trim. In Passport Photo: choose the document, place the
+  photo and see the result.
+- **Pro:** many photos or many videos in one go, all the photos together
+  under one size, Split Video, and Make Photo in Passport Photo (the
+  photo, the file for upload and the print sheet).
 - **Trial:** every new install has all of Pro for 30 days, counted from
   the first start. After that a
   free user who picks several files gets the first one opened and a
