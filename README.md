@@ -10,6 +10,8 @@ and visa photos, photos for seafarer's documents, and ID photos of
 your own computer. Nothing is uploaded, there is no account and no
 adware.
 
+<img src="docs/what-it-does.png" width="520" alt="What Carmen Resizer does: photos and videos made smaller to a size in MB, crop, trim, split, passport, visa and seafarer's document photos, ID photos 1x1, 2x2 and 35 x 45 mm.">
+
 Carmen Resizer is one of the Carmen Tools, the programs for land and
 office on [captainmunar.com/carmen](https://captainmunar.com/carmen/).
 Earlier versions had another name.
